@@ -67,8 +67,6 @@ frontend = [
     "python-dateutil~=2.9.0",
     "quantiphy~=2.20",
     "uwsgi~=2.0.31",
-    # npm installation
-    "nodeenv~=1.9.1",
     # Used for username validation by flask-security
     "bleach~=6.4.0",
     # jinja filters
@@ -78,7 +76,8 @@ backend = [
     "cryptography==50.0.1",
     "MarkupSafe~=2.1.5",
     "networkx~=3.1",
-    "Pillow~=12.2.0",
+    "Pillow==12.3.0; python_version < '3.11'",
+    "Pillow==13.0.0; python_version >= '3.11'",
     "pyopenssl==26.4.0",
     "pyyaml~=6.0.2",
 ]
@@ -89,6 +88,7 @@ test = [
     "pytest-cov~=5.0.0",
     "pytest-rerunfailures~=14.0",
     "pytest-timeout~=2.3.1",
+    "pytest-xdist~=3.8.0",
     "pytest~=9.0.3",
 ]
 
