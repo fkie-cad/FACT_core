@@ -76,11 +76,11 @@ rule Unauthenticated_Remote_Shell {
         link = ""
     strings:
         // telnet daemon whose login program is a shell: telnetd [opts] -l /bin/sh
-        $telnetd = /telnetd[^\x00\n]{0,64}\s-l\s*["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc)?sh\b/ ascii wide
-        // netcat bind or reverse shell: nc [opts] -e /bin/sh, ncat -c sh
-        $netcat = /\b(nc|ncat|netcat)\s[^\x00\n]{0,64}\s-[a-z]*[ec]\s*["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc)?sh\b/ ascii wide
+        $telnetd = /telnetd\b[^\x00\r\n;|&]{0,64}\s-l\s*["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc|hu)?sh([^\w.\/-]|$)/ ascii wide
+        // netcat bind or reverse shell: nc [opts] -e /bin/sh, ncat -c sh, ncat --exec /bin/sh
+        $netcat = /\b(nc|ncat|netcat)\s([^\x00\r\n;|&]{0,64}\s)?(-[a-z]*[ec]|--(sh-)?exec)[\s=]*["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc|hu)?sh([^\w.\/-]|$)/ ascii wide
         // socat connecting a socket to a shell: socat tcp-l:1234 exec:/bin/sh
-        $socat = /socat\s[^\x00\n]{0,128}(exec|system):["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc)?sh\b/ ascii wide
+        $socat = /\bsocat\s[^\x00\r\n;|&]{0,128}(exec|EXEC|system|SYSTEM):["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc|hu)?sh([^\w.\/-]|$)/ ascii wide
     condition:
         any of them
 }
