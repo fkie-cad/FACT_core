@@ -42,7 +42,7 @@ class AnalysisPlugin(AnalysisPluginV0):
             name='known_vulnerabilities',
             description='Rule based detection of known vulnerabilities like Heartbleed',
             dependencies=['file_hashes', 'software_components'],
-            version=Version(1, 0, 0),
+            version=Version(1, 1, 0),
             Schema=self.Schema,
         )
         super().__init__(metadata=metadata)
