@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from ..code.crypto_material import AnalysisPlugin
+from ..internal.key_parser import get_key_info
 
 if TYPE_CHECKING:
     from analysis.plugin import AnalysisPluginV0
@@ -176,3 +177,63 @@ class TestCryptoMaterial:
             tags = analysis_plugin.get_tags(result, summary)
         assert 'Tss2KeyBlob' in summary
         assert tags == []
+
+
+# the expected values are those of `openssl pkey -text` / `openssl x509 -text` / `ssh-keygen -l` for the test files
+@pytest.mark.AnalysisPluginTestConfig(plugin_class=AnalysisPlugin)
+@pytest.mark.parametrize(
+    ('filename', 'expected_key_info'),
+    [
+        ('ssl.key', ['RSA 1024 bit']),
+        ('id_rsa', ['RSA 8192 bit']),
+        ('dsa_priv.pem', ['DSA 2048 bit']),
+        ('ec_priv.pem', ['EC 256 bit (secp256r1)']),
+        ('ec_priv.der', ['EC 256 bit (secp256r1)']),
+        ('openssh_key', ['RSA 2048 bit']),
+        ('id_ecdsa', ['EC 256 bit (secp256r1)']),
+        ('id_ed25519', ['Ed25519']),
+        ('pkcs', ['RSA 1024 bit']),
+        ('pkcs1_rsa.der', ['RSA 2048 bit']),
+        ('pkcs8_priv.der', ['RSA 2048 bit', 'RSA 2048 bit']),
+        ('generic_public_key', ['RSA 1024 bit']),
+        ('id_rsa.pub', ['RSA 2048 bit']),
+        ('id_ecdsa.pub', ['EC 256 bit (secp256r1)']),
+        ('id_ed25519.pub', ['Ed25519']),
+        ('csr.pem', ['RSA 2048 bit']),
+        ('ssl.crt', ['RSA 2048 bit']),
+        ('ca_cert.crt', ['RSA 2048 bit']),
+        ('pkcs7.der', ['RSA 2048 bit']),
+        ('id_rsa_encrypted', ['encrypted']),
+        ('enc_pkcs8.pem', ['encrypted']),
+        ('enc_pkcs8.der', ['encrypted']),
+        ('0x6C2DF2C5-pub.asc', [None, None]),  # PgpPublicKeyBlock and PgpPublicKeyBlock_GnuPG
+        ('openvpn_static.key', [None]),
+    ],
+)
+def test_key_info(analysis_plugin, filename, expected_key_info):
+    with (TEST_DATA_DIR / filename).open('rb') as fp:
+        result = analysis_plugin.analyze(fp, None, None)
+    assert all(len(match.key_info) == len(match.material) for match in result.matches)
+    assert [info for match in result.matches for info in match.key_info] == expected_key_info
+
+
+@pytest.mark.parametrize(
+    ('material', 'expected'),
+    [
+        # OpenSSL text dumps without the key type (as newer OpenSSL versions write them)
+        ('Private-Key: (2048 bit, 2 primes)\nmodulus:\n    00:b6', 'RSA 2048 bit'),
+        ('Private-Key: (256 bit)\npriv:\n    71:e1\nASN1 OID: prime256v1\n', 'EC 256 bit (prime256v1)'),
+        ('Private-Key: (2048 bit)\npriv:\n    1f', '2048 bit'),
+        (
+            'Certificate:\n    Data:\n        Subject Public Key Info:\n'
+            '            Public Key Algorithm: id-ecPublicKey\n'
+            '                Public-Key: (384 bit)\n                ASN1 OID: secp384r1\n',
+            'EC 384 bit (secp384r1)',
+        ),
+        ('Certificate:\n    Data:\n            Public Key Algorithm: ED25519\n', 'Ed25519'),
+        ('-----BEGIN PRIVATE KEY-----\nnot base64\n-----END PRIVATE KEY-----\n', None),
+        ('something else', None),
+    ],
+)
+def test_get_key_info_text(material, expected):
+    assert get_key_info(material) == expected

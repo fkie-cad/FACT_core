@@ -12,6 +12,7 @@ from helperFunctions.tag import TagColor
 from plugins.mime_blacklists import MIME_BLACKLIST_COMPRESSED
 
 from ..internal.key_parser import (
+    get_key_info,
     read_asn1_key,
     read_ec_der_key,
     read_encrypted_private_key_marker,
@@ -82,6 +83,13 @@ class CryptoMaterialMatch(BaseModel):
     material: list[str] = Field(description='An array with the contents of the matched keys/certificates')
     count: int = Field(description='The number of matched keys/certificates')
     hashes: list[str] = Field(description='The MD5 hashes of the keys/certificates (in the same order as `material`)')
+    key_info: list[str | None] = Field(
+        default_factory=list,
+        description=(
+            'The type and size of each key (e.g. "RSA 2048 bit"; for a certificate those of its public key), '
+            '"encrypted" for an encrypted private key, or null if unknown (in the same order as `material`)'
+        ),
+    )
 
 
 class AnalysisPlugin(AnalysisPluginV0):
@@ -125,6 +133,7 @@ class AnalysisPlugin(AnalysisPluginV0):
                         material=crypto_items,
                         count=len(crypto_items),
                         hashes=hashes,
+                        key_info=[get_key_info(item) for item in crypto_items],
                     )
                 )
         return analysis_result
