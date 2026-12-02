@@ -67,3 +67,20 @@ rule xz_backdoor {
     condition:
         any of them
 }
+
+rule Unauthenticated_Remote_Shell {
+    meta:
+        description = "Starts a network service that hands out a shell without authentication (e.g. telnetd -l /bin/sh, nc -e /bin/sh)"
+        reliability = "80"
+        score = "high"
+        link = ""
+    strings:
+        // telnet daemon whose login program is a shell: telnetd [opts] -l /bin/sh
+        $telnetd = /telnetd[^\x00\n]{0,64}\s-l\s*["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc)?sh\b/ ascii wide
+        // netcat bind or reverse shell: nc [opts] -e /bin/sh, ncat -c sh
+        $netcat = /\b(nc|ncat|netcat)\s[^\x00\n]{0,64}\s-[a-z]*[ec]\s*["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc)?sh\b/ ascii wide
+        // socat connecting a socket to a shell: socat tcp-l:1234 exec:/bin/sh
+        $socat = /socat\s[^\x00\n]{0,128}(exec|system):["']?(\/(usr\/)?s?bin\/)?(a|ba|da|k|z|tc)?sh\b/ ascii wide
+    condition:
+        any of them
+}
