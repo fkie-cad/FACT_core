@@ -21,6 +21,7 @@ def test_analyze(analysis_plugin):
     assert len(result.device_trees) == 1
     assert result.device_trees[0].model == 'Manufac XYZ1234ABC'
     assert summary == ['Manufac XYZ1234ABC']
+    assert [tag.value for tag in analysis_plugin.get_tags(result, summary)] == ['device tree']
 
 
 @pytest.mark.AnalysisPluginTestConfig(plugin_class=AnalysisPlugin)
@@ -41,6 +42,7 @@ def test_no_device_trees(file, analysis_plugin):
     summary = analysis_plugin.summarize(result)
     assert result.device_trees == []
     assert summary == []
+    assert analysis_plugin.get_tags(result, summary) == []
 
 
 @pytest.mark.AnalysisPluginTestConfig(plugin_class=AnalysisPlugin)
