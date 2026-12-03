@@ -2,6 +2,7 @@ name: pre-commit
 
 on:
   pull_request:
+  merge_group:
 
 jobs:
   pre-commit:
@@ -15,5 +16,7 @@ jobs:
 
       - uses: pre-commit/action@v3.0.1
         with:
-          # only run on files changed in this PR
-          extra_args: --from-ref ${{ github.event.pull_request.base.sha }} --to-ref ${{ github.event.pull_request.head.sha }}
+          # only run on files changed in this PR / merge group
+          extra_args: >-
+            --from-ref ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+            --to-ref ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
