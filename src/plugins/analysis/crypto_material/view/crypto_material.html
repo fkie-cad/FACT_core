@@ -13,6 +13,9 @@
         {% for material in match.material %}
             <tr>
                 <td class="m-0 p-0">
+                    {% if match.key_info and match.key_info[loop.index0] %}
+                        <div class="p-2"><b>Key:</b> {{ match.key_info[loop.index0] }}</div>
+                    {% endif %}
                     <pre class="border rounded p-2 bg-light" style="margin-bottom: 0; white-space: pre-wrap;">{{ material | safe }}</pre>
 
                     {# Crypto Key Search Button #}
