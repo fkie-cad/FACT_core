@@ -19,7 +19,7 @@ except ImportError:
 class CweCheckerInstaller(AbstractPluginInstaller):
     base_path = Path(__file__).resolve().parent
 
-    def install_docker_images(self):
+    def install_docker_images(self) -> None:
         run_cmd_with_logging('docker pull fkiecad/cwe_checker:stable')
 
 
