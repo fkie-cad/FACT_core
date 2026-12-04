@@ -3,6 +3,7 @@ run-name: Build CI
 on:
   pull_request:
     branches: [ master ]
+  merge_group:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
@@ -21,7 +22,7 @@ jobs:
             # scheduled build -> use master & stable branch
             export TARGET='["refs/heads/master","refs/heads/stable"]'
           else
-            # Pull Request -> only use that branch
+            # Pull Request / merge group -> only use that branch
             export TARGET="[\"${GITHUB_REF}\"]"
           fi
           echo "target=${TARGET}" | tee -a $GITHUB_OUTPUT
@@ -80,6 +81,7 @@ jobs:
           python3 -m pip install codecov
           pytest --cov=.
       - name: Upload coverage to Codecov
+        if: github.event_name != 'merge_group'
         uses: codecov/codecov-action@v4
         with:
           verbose: true
