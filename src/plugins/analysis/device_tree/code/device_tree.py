@@ -23,7 +23,7 @@ class AnalysisPlugin(AnalysisPluginV0):
         metadata = self.MetaData(
             name='device_tree',
             description='get the device tree in text from the device tree blob',
-            version=Version(3, 0, 0),
+            version=Version(3, 0, 1),
             system_version=None,
             mime_blacklist=[*MIME_BLACKLIST_COMPRESSED, 'audio', 'image', 'video'],
             timeout=10,
@@ -68,7 +68,9 @@ class AnalysisPlugin(AnalysisPluginV0):
         return Schema(device_trees=device_trees)
 
     def get_tags(self, result: Schema, summary: list[str]) -> list[Tag]:
-        del result, summary
+        del summary
+        if not result.device_trees:
+            return []
         return [
             Tag(
                 name=self.metadata.name,
