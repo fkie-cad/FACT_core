@@ -6,6 +6,8 @@
   `@pytest.mark.common_config_overwrite({...})`, `backend_config_overwrite`, `frontend_config_overwrite`.
   Markers on module, class and function level are merged (closest wins).
 - `OSError: Too many open files` when running many tests: raise the limit (`ulimit -n`) in the same shell command.
+- Tests that run the analysis scheduler leave `__fact_analysis_status__` in the worker's Redis DB; tests that read
+  Redis must clear it first, not only on teardown.
 
 ## Fixtures (configured via markers of the same name as their config class)
 
