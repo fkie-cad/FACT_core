@@ -47,6 +47,7 @@ class AnalysisServiceMock:
 @pytest.fixture
 def intercom_frontend():
     _intercom_frontend = InterComFrontEndBinding()
+    _intercom_frontend.redis.redis.flushdb()  # tests that start the backend binding leave `analysis_plugins` in Redis
     yield _intercom_frontend
     _intercom_frontend.redis.redis.flushdb()
 
