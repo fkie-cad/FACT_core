@@ -9,6 +9,7 @@ TEST_RESULT = {'current_analyses': {'foo': {}}, 'recently_finished_analyses': {'
 @pytest.fixture
 def status_interface():
     interface = RedisStatusInterface()
+    interface.redis.redis.flushdb()  # scheduler tests leave the analysis status in Redis
     yield interface
     interface.redis.redis.flushdb()
 
