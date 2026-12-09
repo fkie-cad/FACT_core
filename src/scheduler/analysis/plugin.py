@@ -4,21 +4,25 @@ import ctypes
 import io
 import logging
 import multiprocessing as mp
-import multiprocessing.connection
 import queue
 import signal
 import time
-import traceback
 from pathlib import Path  # noqa: TC003  # needed by pydantic
 from typing import TYPE_CHECKING
 
-import psutil
 import pydantic
 from pydantic import BaseModel, ConfigDict
 
 import config
 from analysis.plugin.plugin import AnalysisFailedError
 from objects.file import FileObject  # noqa: TC001 # needed by pydantic
+from scheduler.child_process import (
+    ChildCrashedError,
+    ChildExceptionError,
+    ChildProcessRunner,
+    ChildStoppedError,
+    ChildTimeoutError,
+)
 from statistic.analysis_stats import ANALYSIS_STATS_LIMIT
 from storage.file_service import FileService
 
@@ -140,13 +144,6 @@ class Worker(mp.Process):
     # We cannot rely on the plugins timeout as this might be too large.
     SIGTERM_TIMEOUT = 5
 
-    class TimeoutError(Exception):  # noqa: A001
-        def __init__(self, timeout: float):
-            self.timeout = timeout
-
-    class CrashedError(Exception):
-        pass
-
     class Config(BaseModel):
         """A class containing all parameters of the worker"""
 
@@ -181,30 +178,16 @@ class Worker(mp.Process):
     def is_working(self) -> bool:
         return self._is_working.value != 0
 
-    def run(self) -> None:  # noqa: C901, PLR0912, PLR0915
+    def run(self) -> None:
         run = True
-        result = None
-        recv_conn, send_conn = mp.Pipe(duplex=False)
-
-        child_process = None
+        runner = ChildProcessRunner()
 
         def _handle_sigterm(signum: int, frame: FrameType | None) -> None:
             del signum, frame
             logging.debug(f'{self} received SIGTERM. Shutting down.')
             nonlocal run
-            nonlocal result
             run = False
-
-            if child_process is None:
-                return
-
-            if not child_process.is_alive():
-                return
-
-            if not recv_conn.poll(self.SIGTERM_TIMEOUT):
-                raise self.TimeoutError(self.SIGTERM_TIMEOUT)
-
-            result = recv_conn.recv()
+            runner.stop(self.SIGTERM_TIMEOUT)
 
         signal.signal(signal.SIGTERM, _handle_sigterm)
 
@@ -215,69 +198,46 @@ class Worker(mp.Process):
             except queue.Empty:
                 continue
 
-            analysis_description = f'{self._plugin.metadata.name} analysis on {task.scheduler_state.uid}'
-
-            entry = {}
-            try:
-                self._is_working.value = 1
-                logging.debug(f'{self}: Beginning {analysis_description}')
-                start_time = time.time()
-
-                child_process = mp.Process(
-                    target=self._child_entrypoint,
-                    args=(self._plugin, task, send_conn),
-                )
-                child_process.start()
-                # If process crashes without an exception (e.g. SEGFAULT) we will report a timeout
-                if not recv_conn.poll(self._worker_config.timeout):
-                    raise self.TimeoutError(self._worker_config.timeout)
-
-                result = recv_conn.recv()
-
-                if isinstance(result, str):
-                    if result.startswith('Analysis failed'):
-                        raise AnalysisFailedError(result)
-                    raise AnalysisExceptionError(result)
-
-                duration = time.time() - start_time
-
-                entry['analysis'] = result
-                logging.debug(f'{self}: Finished {analysis_description}')
-                if duration > 120:  # noqa: PLR2004
-                    logging.info(f'{analysis_description} is slow: took {duration:.1f} seconds')
-                self._update_duration_stats(duration)
-            except self.TimeoutError as err:
-                logging.warning(f'{analysis_description} timed out after {err.timeout} seconds.')
-                entry['timeout'] = (self._plugin.metadata.name, 'Analysis timed out')
-            except self.CrashedError:
-                logging.warning(f'{analysis_description} crashed.')
-                entry['exception'] = (self._plugin.metadata.name, 'Analysis crashed')
-            except AnalysisFailedError as exc:
-                entry['exception'] = (self._plugin.metadata.name, str(exc))
-            except AnalysisExceptionError as exc:
-                logging.error(f'{self} got an exception during {analysis_description}: {exc}')
-                entry['exception'] = (self._plugin.metadata.name, 'Exception occurred during analysis')
-            except Exception as error:
-                logging.exception(f'An unexpected exception occurred during {analysis_description}: {error}')
-                entry['exception'] = (self._plugin.metadata.name, 'An unexpected exception occurred')
-            finally:
-                # Don't kill another process if it uses the same PID as our dead worker
-                child_process.join(timeout=5)
-                if child_process.is_alive():
-                    child = psutil.Process(pid=child_process.pid)
-                    for grandchild in child.children(recursive=True):
-                        grandchild.kill()
-                    child.kill()
-                self._is_working.value = 0
-
             fw = task.scheduler_state
-            self._write_result_in_file_object(entry, fw)
+            self._write_result_in_file_object(self._analyze(runner, task), fw)
             self._out_queue.put(fw)
-            del fw, task, result, entry
-            result = None
+            del fw, task
+
+    def _analyze(self, runner: ChildProcessRunner, task: PluginRunner.Task) -> dict:
+        """Runs the analysis of ``task`` in a child process and returns an entry for
+        :py:meth:`_write_result_in_file_object`.
+        """
+        analysis_description = f'{self._plugin.metadata.name} analysis on {task.scheduler_state.uid}'
+        try:
+            self._is_working.value = 1
+            logging.debug(f'{self}: Beginning {analysis_description}')
+            start_time = time.time()
+            result = runner.run(self._child_entrypoint, self._plugin, task, timeout=self._worker_config.timeout)
+            duration = time.time() - start_time
+            logging.debug(f'{self}: Finished {analysis_description}')
+            if duration > 120:  # noqa: PLR2004
+                logging.info(f'{analysis_description} is slow: took {duration:.1f} seconds')
+            self._update_duration_stats(duration)
+            return {'analysis': result}
+        except (ChildTimeoutError, ChildStoppedError) as err:  # stopped: the worker is shutting down
+            logging.warning(f'{analysis_description} aborted: {err}')
+            return {'timeout': (self._plugin.metadata.name, 'Analysis timed out')}
+        except ChildCrashedError as err:
+            logging.warning(f'{analysis_description} crashed (exit code {err.exitcode}).')
+            return {'exception': (self._plugin.metadata.name, 'Analysis crashed')}
+        except ChildExceptionError as err:
+            if isinstance(err.exception, AnalysisFailedError):
+                return {'exception': (self._plugin.metadata.name, f'Analysis failed: {err.message}')}
+            logging.error(f'{self} got an exception during {analysis_description}: {err.message}: {err.traceback}')
+            return {'exception': (self._plugin.metadata.name, 'Exception occurred during analysis')}
+        except Exception as error:
+            logging.exception(f'An unexpected exception occurred during {analysis_description}: {error}')
+            return {'exception': (self._plugin.metadata.name, 'An unexpected exception occurred')}
+        finally:
+            self._is_working.value = 0
 
     def _write_result_in_file_object(self, entry: dict, file_object: FileObject) -> None:
-        """Takes a file_object and an entry as it is returned by :py:func:`Worker.run`
+        """Takes a file_object and an entry as it is returned by :py:meth:`Worker._analyze`
         and returns a FileObject with the corresponding fields set.
         """
         if 'analysis' in entry:
@@ -288,19 +248,9 @@ class Worker(mp.Process):
             file_object.analysis_exception = entry['exception']
 
     @staticmethod
-    def _child_entrypoint(plugin: AnalysisPluginV0, task: PluginRunner.Task, conn: mp.connection.Connection) -> None:
-        """Processes a single task then returns.
-        The result is written to ``conn``.
-        Exceptions and formatted tracebacks are also written to ``conn``.
-        """
-        try:
-            result = plugin.get_analysis(io.FileIO(str(task.path)), task.virtual_file_path, task.dependencies)
-        except AnalysisFailedError as exc:
-            result = f'Analysis failed: {exc}'
-        except Exception as exc:
-            result = f'{exc}: {traceback.format_exc()}'
-
-        conn.send(result)
+    def _child_entrypoint(plugin: AnalysisPluginV0, task: PluginRunner.Task) -> dict:
+        """Analyzes a single task in the child process."""
+        return plugin.get_analysis(io.FileIO(str(task.path)), task.virtual_file_path, task.dependencies)
 
     def _update_duration_stats(self, duration: float) -> None:
         with self._stats.get_lock():
@@ -311,7 +261,3 @@ class Worker(mp.Process):
                 self._stats_idx.value = 0
             if self._stats_count.value < ANALYSIS_STATS_LIMIT:
                 self._stats_count.value += 1
-
-
-class AnalysisExceptionError(Exception):
-    pass

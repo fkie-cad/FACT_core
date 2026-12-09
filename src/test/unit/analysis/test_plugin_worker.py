@@ -1,8 +1,10 @@
 import ctypes
+import os
+import signal
 from multiprocessing import Array, Queue, Value
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from time import sleep
+from time import monotonic, sleep
 
 from pydantic import BaseModel
 from semver import Version
@@ -42,15 +44,19 @@ def _get_worker(plugin, timeout=5):
 
 def _run_worker(worker: Worker):
     with NamedTemporaryFile() as temp_file:
-        Path(temp_file.name).write_text('foo')
-        test_fo = create_test_file_object()
-        task = PluginRunner.Task(virtual_file_path={}, path=temp_file.name, dependencies={}, scheduler_state=test_fo)
-        worker._in_queue.put(task)
-        worker.start()
+        _start_worker_with_task(worker, temp_file.name)
         try:
             return worker._out_queue.get(timeout=10)
         finally:
             worker.terminate()
+
+
+def _start_worker_with_task(worker: Worker, file_path: str):
+    Path(file_path).write_text('foo')
+    test_fo = create_test_file_object()
+    task = PluginRunner.Task(virtual_file_path={}, path=file_path, dependencies={}, scheduler_state=test_fo)
+    worker._in_queue.put(task)
+    worker.start()
 
 
 def test_worker():
@@ -111,3 +117,37 @@ def test_worker_failed():
     plugin_name, error = analysis_exception
     assert plugin_name == plugin.metadata.name
     assert error == 'Analysis failed: reason'
+
+
+class CrashPlugin(NormalPlugin):
+    def analyze(self, file_handle, virtual_file_path, analyses):
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+def test_worker_crash_is_reported_at_once():
+    plugin = CrashPlugin()
+    worker = _get_worker(plugin, timeout=30)
+    start = monotonic()
+    output_fo = _run_worker(worker)
+
+    assert monotonic() - start < 5
+    assert output_fo.analysis_exception == (plugin.metadata.name, 'Analysis crashed')
+
+
+def test_worker_stops_running_analysis_on_sigterm():
+    plugin = TimeoutPlugin()
+    worker = _get_worker(plugin, timeout=30)
+    with NamedTemporaryFile() as temp_file:
+        _start_worker_with_task(worker, temp_file.name)
+        deadline = monotonic() + 5
+        while not worker.is_working() and monotonic() < deadline:
+            sleep(0.05)
+        assert worker.is_working()
+        start = monotonic()
+        worker.terminate()  # SIGTERM
+        output_fo = worker._out_queue.get(timeout=10)
+        worker.join(5)
+
+    assert monotonic() - start < 5  # SIGTERM_TIMEOUT is 0.1 in this test
+    assert not worker.is_alive()
+    assert output_fo.analysis_exception == (plugin.metadata.name, 'Analysis timed out')
