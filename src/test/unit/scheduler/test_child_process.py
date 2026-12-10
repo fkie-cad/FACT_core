@@ -126,23 +126,30 @@ def test_run_timeout_kills_descendants(tmp_path):
     assert all(_is_gone(int(pid)) for pid in pid_file.read_text().split())
 
 
-def _clean_up_on_sigterm_and_sleep(marker: Path):
+# The grace period tests stop the child (same kill as on timeout) only once it has installed its SIGTERM handler: a
+# timeout could come before that if the child starts slowly (it took ~1 s on a busy CI runner).
+
+
+def _clean_up_on_sigterm_and_sleep(ready_file: Path):
     def _handle_sigterm(signum, frame):
-        marker.write_text('cleaned up')
+        ready_file.with_suffix('.cleaned').write_text('cleaned up')
         os._exit(0)
 
     signal.signal(signal.SIGTERM, _handle_sigterm)
+    ready_file.write_text('')
     time.sleep(30)
 
 
-def test_run_timeout_with_grace_period_lets_child_clean_up(tmp_path):
-    marker = tmp_path / 'marker'
-    start = time.monotonic()
-    with pytest.raises(ChildTimeoutError):
-        ChildProcessRunner(sigterm_grace=10).run(_clean_up_on_sigterm_and_sleep, marker, timeout=0.5)
+def test_kill_with_grace_period_lets_child_clean_up(tmp_path):
+    runner = ChildProcessRunner(sigterm_grace=10)
+    ready_file = tmp_path / 'ready'
+    stopped_at = []
+    threading.Thread(target=_stop_once_written, args=(runner, ready_file, stopped_at)).start()
+    with pytest.raises(ChildStoppedError):
+        runner.run(_clean_up_on_sigterm_and_sleep, ready_file, timeout=30)
 
-    assert time.monotonic() - start < 5  # the child exited after SIGTERM: no need to wait for the grace period
-    assert marker.read_text() == 'cleaned up'
+    assert time.monotonic() - stopped_at[0] < 5  # the child exited after SIGTERM: no need to wait for the grace period
+    assert ready_file.with_suffix('.cleaned').read_text() == 'cleaned up'
 
 
 def _ignore_sigterm_and_sleep(pid_file: Path):
@@ -151,18 +158,22 @@ def _ignore_sigterm_and_sleep(pid_file: Path):
     time.sleep(30)
 
 
-def test_run_timeout_kills_child_after_grace_period(tmp_path):
+def test_kill_with_grace_period_kills_child_after_grace_period(tmp_path):
+    runner = ChildProcessRunner(sigterm_grace=1)
     pid_file = tmp_path / 'pid'
-    start = time.monotonic()
-    with pytest.raises(ChildTimeoutError):
-        ChildProcessRunner(sigterm_grace=1).run(_ignore_sigterm_and_sleep, pid_file, timeout=0.5)
+    stopped_at = []
+    threading.Thread(target=_stop_once_written, args=(runner, pid_file, stopped_at)).start()
+    with pytest.raises(ChildStoppedError):
+        runner.run(_ignore_sigterm_and_sleep, pid_file, timeout=30)
 
-    assert 1.5 <= time.monotonic() - start < 5
+    assert 1 <= time.monotonic() - stopped_at[0] < 5
     assert _is_gone(int(pid_file.read_text()))
 
 
-def _stop_once_written(runner: ChildProcessRunner, path: Path):
+def _stop_once_written(runner: ChildProcessRunner, path: Path, stopped_at: list[float] | None = None):
     _wait_for(path)
+    if stopped_at is not None:
+        stopped_at.append(time.monotonic())
     runner.stop()
 
 
