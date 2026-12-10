@@ -452,10 +452,12 @@ def unpacking_scheduler(
         _analysis_scheduler = request.getfixturevalue('analysis_scheduler')
 
     def _post_unpack_hook(fw):
-        unpacking_finished_counter.value += 1
-        if unpacking_finished_counter.value == test_config.items_to_unpack:
-            unpacking_finished_event.set()
         post_unpack_queue.put(fw)
+        # the hook runs in several worker threads: without the lock, increments can get lost
+        with unpacking_finished_counter.get_lock():
+            unpacking_finished_counter.value += 1
+            if unpacking_finished_counter.value == test_config.items_to_unpack:
+                unpacking_finished_event.set()
         if test_config.pipeline:
             _analysis_scheduler.start_analysis_of_object(fw)
 
