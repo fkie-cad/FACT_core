@@ -61,13 +61,17 @@ class FilterClass:
         res = tmp.split(';')
         return '  ||  '.join(res)
 
-    def _filter_replace_uid_with_hid_link(self, input_data: str, root_uid: str | None = None) -> str:
+    def _filter_replace_uid_with_hid_link(
+        self, input_data: str, root_uid: str | None = None, hid_dict: dict[str, str] | None = None
+    ) -> str:
         content = str(input_data)
         if content == 'None':
             return ' '
         uid_list = flt.get_all_uids_in_string(content)
         for uid in uid_list:
-            hid = self.db.frontend.get_hid(uid, root_uid=root_uid)
+            hid = hid_dict.get(uid) if hid_dict is not None else None
+            if hid is None:
+                hid = self.db.frontend.get_hid(uid, root_uid=root_uid)
             content = content.replace(uid, f'<a style="text-reset" href="/analysis/{uid}/ro/{root_uid}">{hid}</a>')
         return content
 
@@ -77,12 +81,16 @@ class FilterClass:
         root_uid: str | None = None,
         selected_analysis: str | None = None,
         filename_only: bool = False,
+        nice_list_data: dict[str, dict] | None = None,
     ) -> str:
         root_uid = none_to_none(root_uid)
         if not is_list_of_uids(uids):
             return uids
 
-        analyzed_uids = self.db.frontend.get_data_for_nice_list(uids, root_uid)
+        if nice_list_data is not None:
+            analyzed_uids = [nice_list_data[uid] for uid in uids if uid in nice_list_data]
+        else:
+            analyzed_uids = self.db.frontend.get_data_for_nice_list(uids, root_uid)
         number_of_unanalyzed_files = len(uids) - len(analyzed_uids)
         first_item = analyzed_uids.pop(0)
 

@@ -27,7 +27,7 @@ from web_interface.file_tree.file_tree import FileTreeData, VirtualPathFileTree
 from web_interface.file_tree.file_tree_node import FileTreeNode
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
     from flask_sqlalchemy.session import Session
 
@@ -81,13 +81,16 @@ class FrontEndDbInterface(DbInterfaceCommon):
 
     # --- "nice list" ---
 
-    def get_data_for_nice_list(self, uid_list: list[str], root_uid: str | None) -> list[dict]:
+    def get_data_for_nice_list(self, uid_list: Iterable[str], root_uid: str | None) -> list[dict]:
+        uid_set = set(uid_list)
+        if not uid_set:
+            return []
         with self.get_read_only_session() as session:
-            mime_dict = self._get_mime_types_for_uid_list(session, uid_list)
+            mime_dict = self._get_mime_types_for_uid_list(session, uid_set)
             query = select(FileObjectEntry.uid, FileObjectEntry.size, FileObjectEntry.file_name).filter(
-                FileObjectEntry.uid.in_(uid_list)
+                FileObjectEntry.uid.in_(uid_set)
             )
-            file_tree_data = self.get_file_tree_path_for_uid_list(uid_list, root_uid=root_uid)
+            file_tree_data = self.get_file_tree_path_for_uid_list(uid_set, root_uid=root_uid)
             nice_list_data = [
                 {
                     'uid': uid,
@@ -103,7 +106,7 @@ class FrontEndDbInterface(DbInterfaceCommon):
             self._replace_uids_in_nice_list(nice_list_data, root_uid)
             return nice_list_data
 
-    def _replace_uids_in_nice_list(self, nice_list_data: list[dict], root_uid: str) -> None:
+    def _replace_uids_in_nice_list(self, nice_list_data: list[dict], root_uid: str | None) -> None:
         uids_in_vfp = set()
         for item in nice_list_data:
             uids_in_vfp.update(uid for uid_list in item['current_virtual_path'] for uid in uid_list)
@@ -113,13 +116,24 @@ class FrontEndDbInterface(DbInterfaceCommon):
                 vfp = [hid_dict.get(uid, uid) for uid in uid_list]
                 item['current_virtual_path'][index] = ' | '.join(vfp)
 
-    def get_hid_dict(self, uid_set: set[str], root_uid: str) -> dict[str, str]:
+    def get_hid_dict(self, uid_set: set[str], root_uid: str | None = None) -> dict[str, str]:
+        if not uid_set:
+            return {}
         with self.get_read_only_session() as session:
             query = select(FirmwareEntry).filter(FirmwareEntry.uid.in_(uid_set))
             hid_dict = {fw_entry.uid: self._get_hid_firmware(fw_entry) for fw_entry in session.execute(query).scalars()}
-        vfp_data = self.get_vfps_for_uid_list(uid_set - set(hid_dict), root_uid=root_uid)
-        for uid, vfp_dict in vfp_data.items():
-            hid_dict[uid] = get_some_vfp(vfp_dict)
+        remaining = uid_set - set(hid_dict)
+        if remaining:
+            vfp_data = self.get_vfps_for_uid_list(remaining, root_uid=root_uid)
+            for uid, vfp_dict in vfp_data.items():
+                hid_dict[uid] = get_some_vfp(vfp_dict)
+            missing = remaining - set(hid_dict)
+            if missing:
+                with self.get_read_only_session() as session:
+                    name_query = select(FileObjectEntry.uid, FileObjectEntry.file_name).filter(
+                        FileObjectEntry.uid.in_(missing)
+                    )
+                    hid_dict.update(session.execute(name_query))
         return hid_dict
 
     @staticmethod
@@ -300,7 +314,7 @@ class FrontEndDbInterface(DbInterfaceCommon):
             ]
 
     @staticmethod
-    def _get_mime_types_for_uid_list(session: Session, uid_list: list[str]) -> dict[str, str]:
+    def _get_mime_types_for_uid_list(session: Session, uid_list: Iterable[str]) -> dict[str, str]:
         type_query = (
             select(AnalysisEntry.uid, AnalysisEntry.result['mime'])
             .filter(AnalysisEntry.plugin == 'file_type')
