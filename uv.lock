@@ -14,27 +14,10 @@ members = [
     "fact-core",
     "fact-plugin-binwalk",
     "fact-plugin-cpu-architecture",
-    "fact-plugin-crypto-hints",
-    "fact-plugin-crypto-material",
     "fact-plugin-cve-lookup",
-    "fact-plugin-cwe-checker",
-    "fact-plugin-device-tree",
-    "fact-plugin-elf-analysis",
-    "fact-plugin-exploit-mitigations",
-    "fact-plugin-file-hashes",
-    "fact-plugin-file-system-metadata",
     "fact-plugin-file-type",
-    "fact-plugin-hashlookup",
-    "fact-plugin-information-leaks",
-    "fact-plugin-init-systems",
-    "fact-plugin-input-vectors",
     "fact-plugin-ip-and-uri-finder",
-    "fact-plugin-ipc-analyzer",
     "fact-plugin-kernel-config",
-    "fact-plugin-known-vulnerabilities",
-    "fact-plugin-printable-strings",
-    "fact-plugin-qemu-exec",
-    "fact-plugin-software-components",
     "fact-plugin-source-code-analysis",
     "fact-plugin-users-and-passwords",
 ]
@@ -1487,16 +1470,6 @@ dependencies = [
 requires-dist = [{ name = "pyelftools", specifier = "==0.32" }]
 
 [[package]]
-name = "fact-plugin-crypto-hints"
-version = "0.3.0"
-source = { virtual = "src/plugins/analysis/crypto_hints" }
-
-[[package]]
-name = "fact-plugin-crypto-material"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/crypto_material" }
-
-[[package]]
 name = "fact-plugin-cve-lookup"
 version = "1.0.0"
 source = { virtual = "src/plugins/analysis/cve_lookup" }
@@ -1508,36 +1481,6 @@ dependencies = [
 requires-dist = [{ name = "retry", specifier = "==0.9.2" }]
 
 [[package]]
-name = "fact-plugin-cwe-checker"
-version = "1.0.1"
-source = { virtual = "src/plugins/analysis/cwe_checker" }
-
-[[package]]
-name = "fact-plugin-device-tree"
-version = "3.0.0"
-source = { virtual = "src/plugins/analysis/device_tree" }
-
-[[package]]
-name = "fact-plugin-elf-analysis"
-version = "1.0.1"
-source = { virtual = "src/plugins/analysis/elf_analysis" }
-
-[[package]]
-name = "fact-plugin-exploit-mitigations"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/exploit_mitigations" }
-
-[[package]]
-name = "fact-plugin-file-hashes"
-version = "1.3.0"
-source = { virtual = "src/plugins/analysis/hash" }
-
-[[package]]
-name = "fact-plugin-file-system-metadata"
-version = "1.2.0"
-source = { virtual = "src/plugins/analysis/file_system_metadata" }
-
-[[package]]
 name = "fact-plugin-file-type"
 version = "1.1.0"
 source = { virtual = "src/plugins/analysis/file_type" }
@@ -1547,26 +1490,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "magika", specifier = "==1.0.3" }]
-
-[[package]]
-name = "fact-plugin-hashlookup"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/hashlookup" }
-
-[[package]]
-name = "fact-plugin-information-leaks"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/information_leaks" }
-
-[[package]]
-name = "fact-plugin-init-systems"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/init_systems" }
-
-[[package]]
-name = "fact-plugin-input-vectors"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/input_vectors" }
 
 [[package]]
 name = "fact-plugin-ip-and-uri-finder"
@@ -1584,11 +1507,6 @@ requires-dist = [
 ]
 
 [[package]]
-name = "fact-plugin-ipc-analyzer"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/ipc" }
-
-[[package]]
 name = "fact-plugin-kernel-config"
 version = "1.0.0"
 source = { virtual = "src/plugins/analysis/kernel_config" }
@@ -1598,26 +1516,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "kconfig-hardened-check", git = "https://github.com/a13xp0p0v/kconfig-hardened-check?rev=v0.5.14" }]
-
-[[package]]
-name = "fact-plugin-known-vulnerabilities"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/known_vulnerabilities" }
-
-[[package]]
-name = "fact-plugin-printable-strings"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/strings" }
-
-[[package]]
-name = "fact-plugin-qemu-exec"
-version = "1.0.0"
-source = { virtual = "src/plugins/analysis/qemu_exec" }
-
-[[package]]
-name = "fact-plugin-software-components"
-version = "1.1.0"
-source = { virtual = "src/plugins/analysis/software_components" }
 
 [[package]]
 name = "fact-plugin-source-code-analysis"

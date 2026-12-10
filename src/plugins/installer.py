@@ -5,10 +5,13 @@ import os
 from pathlib import Path
 
 import distro
+import toml
 
 from helperFunctions.install import (
+    get_uv_workspace_members,
     read_package_list_from_file,
     run_cmd_with_logging,
+    uv_pip_install,
 )
 
 
@@ -43,6 +46,7 @@ class AbstractPluginInstaller:
         cwd = os.getcwd()  # noqa: PTH109
         os.chdir(self.base_path)
         self.install_system_packages()
+        self.install_python_packages()
         self.install_other_packages()
 
         self.install_files()
@@ -81,6 +85,21 @@ class AbstractPluginInstaller:
             return
 
         run_cmd_with_logging(f'sudo {pgk_mgr_cmd} {pkgs_to_install}')
+
+    def install_python_packages(self) -> None:
+        """
+        Install the Python dependencies of a plug-in that is not a member of FACT's uv workspace (e.g. an external
+        plug-in) from its `requirements.txt` and/or its `pyproject.toml` (if it has a `[project]` table). The
+        dependencies of workspace members are part of `uv.lock` and are installed with the backend.
+        """
+        if self.base_path.resolve() in get_uv_workspace_members():
+            return
+        requirements_file = self.base_path / 'requirements.txt'
+        if requirements_file.is_file():
+            uv_pip_install(requirements_file)
+        pyproject_file = self.base_path / 'pyproject.toml'
+        if pyproject_file.is_file() and 'project' in toml.load(pyproject_file):
+            uv_pip_install(pyproject_file)
 
     def install_other_packages(self) -> None:
         """

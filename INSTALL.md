@@ -99,26 +99,12 @@ Create the `firmware_file_storage_directory` defined in `fact-core-config.toml`.
 Make sure that the log directory exists as well.
 
 If you have any additional plug-ins, copy/clone them into corresponding `src/plugins/` directory.
-Every directory in `src/plugins/analysis/` is part of FACT's uv workspace, so each analysis plug-in needs a
-`pyproject.toml` in its directory that declares its Python dependencies (see the existing plug-ins, e.g.
-[file_type](src/plugins/analysis/file_type/pyproject.toml)):
-
-```toml
-[project]
-name = "fact-plugin-my_plugin"
-version = "0.1.0"
-dependencies = [
-    "some-package==1.2.3",  # or `dependencies = []` if the plug-in has no Python dependencies
-]
-```
-
-Otherwise, the installation fails with an error like
-``Workspace member `.../src/plugins/analysis/my_plugin` is missing a `pyproject.toml` ``.
-This also happens with leftover plug-in directories, e.g. directories containing only `__pycache__` after switching
-git branches: delete them.
-If a directory should not be treated as a plug-in, add it to the `exclude` list under `[tool.uv.workspace]` in
-the `pyproject.toml` in the root of the repository instead.
-After adding or changing a plug-in's `pyproject.toml`, update the lockfile with `uv lock`.
+The installer installs their Python dependencies from a `requirements.txt` and/or a `pyproject.toml` (with a
+`[project]` table) in the plug-in's directory.
+The versions in FACT's `uv.lock` are used as constraints: if a plug-in requires a version of a package that
+contradicts the one FACT uses, the installation fails.
+The Python dependencies of the plug-ins in this repository are part of `uv.lock`: these plug-ins are listed as
+members of the uv workspace in the `pyproject.toml` in the root of the repository.
 
 :exclamation: **Reboot before executing the src/install.py** :exclamation:
 :exclamation: **You have to do the above steps before you do anything else** :exclamation:

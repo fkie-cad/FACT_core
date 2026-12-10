@@ -8,9 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 from subprocess import DEVNULL, PIPE, STDOUT, CalledProcessError
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 import distro
+import toml
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -270,17 +272,53 @@ def uv_sync(*args: str) -> None:
 
     :param args: additional arguments for `uv sync`, e.g. `--group frontend`.
     """
-    if not is_virtualenv():
-        raise InstallationError(
-            'FACT must be installed in a virtual environment. Please run src/install/pre_install.sh and activate the '
-            'virtual environment it created (or the one you created yourself) before running the installer.'
-        )
+    _ensure_virtualenv()
     command = (
         f'{shlex.quote(_find_uv())} sync --locked --inexact --no-default-groups '
         f'--project {shlex.quote(str(REPO_ROOT))} {" ".join(args)}'
     )
     # install into the venv of the running interpreter, regardless of whether it is activated or uv's default `.venv`
     run_cmd_with_logging(command, env={**os.environ, 'UV_PROJECT_ENVIRONMENT': sys.prefix})
+
+
+def uv_pip_install(requirements_file: Path) -> None:
+    """
+    Install the Python dependencies in `requirements_file` (a `requirements.txt` or a `pyproject.toml`) into the
+    virtual environment running the installer. This is meant for plug-ins that are not members of FACT's uv workspace
+    (e.g. external plug-ins). The versions in `uv.lock` are used as constraints, so FACT's own dependencies are not
+    changed: if the requirements contradict them, the installation fails.
+
+    :param requirements_file: The path to the requirements file.
+    """
+    _ensure_virtualenv()
+    uv = shlex.quote(_find_uv())
+    with TemporaryDirectory() as tmp_dir:
+        constraints = Path(tmp_dir) / 'constraints.txt'
+        run_cmd_with_logging(
+            f'{uv} export --frozen --all-packages --all-groups --no-hashes --no-emit-workspace --no-header '
+            f'--no-annotate --quiet --project {shlex.quote(str(REPO_ROOT))} --output-file {constraints}'
+        )
+        run_cmd_with_logging(
+            f'{uv} pip install --python {shlex.quote(sys.executable)} '
+            f'--requirements {shlex.quote(str(requirements_file))} --constraints {constraints}'
+        )
+
+
+def get_uv_workspace_members() -> set[Path]:
+    """
+    :return: The (resolved) directories of the members of FACT's uv workspace (in-repo plug-ins with Python
+        dependencies). Their dependencies are part of `uv.lock`.
+    """
+    pyproject = toml.loads((REPO_ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
+    return {(REPO_ROOT / member).resolve() for member in pyproject['tool']['uv']['workspace']['members']}
+
+
+def _ensure_virtualenv() -> None:
+    if not is_virtualenv():
+        raise InstallationError(
+            'FACT must be installed in a virtual environment. Please run src/install/pre_install.sh and activate the '
+            'virtual environment it created (or the one you created yourself) before running the installer.'
+        )
 
 
 def _find_uv() -> str:

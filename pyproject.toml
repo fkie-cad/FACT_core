@@ -96,13 +96,18 @@ test = [
     "pytest~=9.0.3",
 ]
 
+# in-repo plug-ins with Python dependencies (other plug-ins, e.g. external ones, are not part of uv.lock: the installer
+# installs their `requirements.txt` / `pyproject.toml` with uv pip, using uv.lock as constraints)
 [tool.uv.workspace]
 members = [
-    "src/plugins/analysis/*",
-]
-exclude = [
-    "src/plugins/analysis/__pycache__",
-    "src/plugins/analysis/example_plugin",
+    "src/plugins/analysis/binwalk",
+    "src/plugins/analysis/cpu_architecture",
+    "src/plugins/analysis/cve_lookup",
+    "src/plugins/analysis/file_type",
+    "src/plugins/analysis/ip_and_uri_finder",
+    "src/plugins/analysis/kernel_config",
+    "src/plugins/analysis/linter",
+    "src/plugins/analysis/users_and_passwords",
 ]
 
 [tool.pytest.ini_options]
