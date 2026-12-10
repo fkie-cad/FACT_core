@@ -77,7 +77,8 @@ def _collect_unpacked_files(queue: Queue) -> list[str]:
     result = []
     while True:
         try:
-            fo = queue.get(timeout=0)
+            # items can arrive after unpacking_finished_event is set: wait a little for late ones
+            fo = queue.get(timeout=1)
             result.append(fo.uid)
         except Empty:
             return result
