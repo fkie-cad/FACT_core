@@ -73,7 +73,7 @@ frontend = [
 ]
 backend = [
     "cryptography==50.0.1",
-    "MarkupSafe~=2.1.5",
+    "MarkupSafe~=3.0.4",
     "networkx~=3.1",
     "Pillow==12.3.0; python_version < '3.11'",
     "Pillow==13.0.0; python_version >= '3.11'",
