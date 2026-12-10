@@ -6,9 +6,11 @@ import contextlib
 import ctypes
 import multiprocessing as mp
 import multiprocessing.connection
+import multiprocessing.reduction
 import os
 import pickle
 import signal
+import struct
 import time
 import traceback
 import weakref
@@ -98,11 +100,22 @@ class ChildProcessRunner:
         :raise ChildTimeoutError: There was no result after ``timeout`` seconds.
         :raise ChildStoppedError: The run was stopped with :py:meth:`stop`.
         """
-        recv_conn, send_conn = mp.Pipe(duplex=False)
-        process = mp.Process(target=_child_entrypoint, args=(target, args, send_conn, os.getpid()))
+        if self._stop_deadline is not None and time.monotonic() >= self._stop_deadline:
+            self._stop_deadline = None  # a stop applies to one run only
+            raise ChildStoppedError
+        # not a multiprocessing Connection: its recv() blocks until the whole message has arrived
+        read_fd, write_fd = os.pipe()
         try:
-            process.start()
-            send_conn.close()
+            os.set_blocking(read_fd, False)
+            process = mp.Process(target=_child_entrypoint, args=(target, args, write_fd, os.getpid()))
+            # until the child has reset its SIGTERM handler, SIGTERM must not run the parent's handler in the child
+            old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            try:
+                process.start()
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
+            os.close(write_fd)
+            write_fd = None
             pid = process.pid
             if pid is None:  # only before start()
                 raise RuntimeError('child process has no PID')
@@ -118,10 +131,9 @@ class ChildProcessRunner:
                 process.join()
                 raise
             try:
-                message = self._wait_for_message(pid, pidfd, recv_conn, timeout)
+                message = self._wait_for_message(pid, pidfd, read_fd, timeout)
                 if message is None:
-                    # the child is a zombie until joined, so its PID (= PGID) is not reused yet
-                    _signal_group(pid, signal.SIGKILL)
+                    self._kill(pid, pidfd)  # remaining processes in its group
                 elif not multiprocessing.connection.wait([pidfd], self.EXIT_TIMEOUT):
                     self._kill(pid, pidfd)
             finally:
@@ -131,8 +143,7 @@ class ChildProcessRunner:
                 os.close(pidfd)
         finally:
             self._stop_deadline = None  # a stop applies to one run only
-            send_conn.close()
-            recv_conn.close()
+            _close_fds(read_fd, *([] if write_fd is None else [write_fd]))
         if message is None:
             raise ChildCrashedError(process.exitcode)
         if message[0] == _EXCEPTION:
@@ -151,18 +162,25 @@ class ChildProcessRunner:
         with contextlib.suppress(BlockingIOError):
             os.write(self._wakeup_write, b'\0')
 
-    def _wait_for_message(
-        self, pid: int, pidfd: int, recv_conn: multiprocessing.connection.Connection, timeout: float
-    ) -> tuple | None:
-        """Wait for the message of the child or its end. Kill it on timeout or stop."""
+    def _wait_for_message(self, pid: int, pidfd: int, read_fd: int, timeout: float) -> tuple | None:
+        """Wait for the message of the child, or ``None`` if it ended without one. Kill it on timeout or stop.
+
+        The message is read while waiting, so that a child that dies while sending it cannot block us (a descendant
+        may still hold the sending end of the pipe, so it does not necessarily reach EOF).
+        """
+        reader = _MessageReader(read_fd)
         deadline = time.monotonic() + timeout
         while True:
             wait_until = deadline if self._stop_deadline is None else min(deadline, self._stop_deadline)
             ready = multiprocessing.connection.wait(
-                [recv_conn, pidfd, self._wakeup_read], max(0.0, wait_until - time.monotonic())
+                [read_fd, pidfd, self._wakeup_read], max(0.0, wait_until - time.monotonic())
             )
-            if recv_conn in ready or pidfd in ready:
-                return _receive(recv_conn)
+            if read_fd in ready or pidfd in ready:
+                reader.read()  # once the child has ended, everything it sent is in the pipe already
+                if reader.is_complete():
+                    return reader.message()
+                if reader.eof or pidfd in ready:
+                    return None
             if self._wakeup_read in ready:
                 with contextlib.suppress(BlockingIOError):
                     os.read(self._wakeup_read, 1024)
@@ -175,17 +193,19 @@ class ChildProcessRunner:
                 raise ChildTimeoutError(timeout)
 
     def _kill(self, pid: int, pidfd: int) -> None:
-        """Kill the (still unjoined) child process, its process group and all its descendants."""
+        """Kill the (still unjoined) child process, its process group and all its descendants, and wait until the
+        child has ended."""
         # collect the descendants first: once the child is dead, its children are no longer recognisable as such
         descendants = _descendants(pid)
         if self._sigterm_grace is not None:
-            _signal_group(pid, signal.SIGTERM)
+            _signal_child_and_group(pid, signal.SIGTERM)
             if not multiprocessing.connection.wait([pidfd], self._sigterm_grace):
                 descendants.extend(_descendants(pid))
-        _signal_group(pid, signal.SIGKILL)
+        _signal_child_and_group(pid, signal.SIGKILL)
         for process in descendants:  # descendants that left the process group
-            with contextlib.suppress(psutil.NoSuchProcess):
+            with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
                 process.kill()  # psutil checks that the PID was not reused
+        multiprocessing.connection.wait([pidfd])  # SIGKILL takes effect asynchronously
 
 
 def _close_fds(*fds: int) -> None:
@@ -201,37 +221,75 @@ def _descendants(pid: int) -> list[psutil.Process]:
         return []
 
 
-def _signal_group(pgid: int, signum: int) -> None:
+def _signal_child_and_group(pid: int, signum: int) -> None:
+    """Signal the child (it may have left its process group) and its process group.
+
+    The child is not joined yet, so its PID (= PGID) is not reused.
+    """
     with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signum)
+    _signal_group(pid, signum)
+
+
+def _signal_group(pgid: int, signum: int) -> None:
+    # PermissionError: no member of the group may be signalled (e.g. all run as another user)
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pgid, signum)
 
 
-def _receive(conn: multiprocessing.connection.Connection) -> tuple | None:
-    """The message of the child, or ``None`` if there is none (the child ended without sending one)."""
-    if not conn.poll():
-        return None
-    try:
-        return conn.recv()
-    except EOFError:
-        return None
+#: The message of the child: its length, then the pickled message
+_HEADER = struct.Struct('!Q')
+_READ_SIZE = 1 << 20
+
+
+class _MessageReader:
+    """Reads the message of the child from the non-blocking reading end of the pipe, piece by piece."""
+
+    def __init__(self, fd: int):
+        self._fd = fd
+        self._buffer = bytearray()
+        self.eof = False
+
+    def read(self) -> None:
+        """Read everything that is available now."""
+        while not self.eof:
+            try:
+                chunk = os.read(self._fd, _READ_SIZE)
+            except BlockingIOError:
+                return
+            if chunk:
+                self._buffer += chunk
+            else:
+                self.eof = True
+
+    def is_complete(self) -> bool:
+        if len(self._buffer) < _HEADER.size:
+            return False
+        (size,) = _HEADER.unpack_from(self._buffer)
+        return len(self._buffer) >= _HEADER.size + size
+
+    def message(self) -> tuple:
+        return pickle.loads(memoryview(self._buffer)[_HEADER.size :])  # noqa: S301  # sent by our child
 
 
 _RESULT = 'result'
 _EXCEPTION = 'exception'
 
 
-def _child_entrypoint(
-    target: Callable, args: tuple, conn: multiprocessing.connection.Connection, parent_pid: int
-) -> None:
+def _child_entrypoint(target: Callable, args: tuple, write_fd: int, parent_pid: int) -> None:
     os.setpgid(0, 0)
     _die_with_parent(parent_pid)
     # don't run a SIGTERM handler inherited from the parent: SIGTERM is meant for the child (see sigterm_grace)
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})  # blocked by the parent around fork()
     try:
         message = (_RESULT, target(*args))
     except Exception as exc:
         message = (_EXCEPTION, _transferable(exc), str(exc), traceback.format_exc())
-    conn.send(message)
+    data = multiprocessing.reduction.ForkingPickler.dumps(message)  # like multiprocessing.Connection.send()
+    with open(write_fd, 'wb') as pipe:
+        pipe.write(_HEADER.pack(len(data)))
+        pipe.write(data)
 
 
 _PR_SET_PDEATHSIG = 1

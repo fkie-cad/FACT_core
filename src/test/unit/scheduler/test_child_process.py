@@ -119,10 +119,10 @@ def test_run_timeout_kills_descendants(tmp_path):
     pid_file = tmp_path / 'pids'
     start = time.monotonic()
     with pytest.raises(ChildTimeoutError) as exc_info:
-        ChildProcessRunner().run(_start_grandchildren_and_sleep, pid_file, timeout=1)
+        ChildProcessRunner().run(_start_grandchildren_and_sleep, pid_file, timeout=3)  # enough to write pid_file
 
-    assert time.monotonic() - start < 5
-    assert exc_info.value.timeout == 1
+    assert time.monotonic() - start < 8
+    assert exc_info.value.timeout == 3
     assert all(_is_gone(int(pid)) for pid in pid_file.read_text().split())
 
 
@@ -161,16 +161,26 @@ def test_run_timeout_kills_child_after_grace_period(tmp_path):
     assert _is_gone(int(pid_file.read_text()))
 
 
+def _stop_once_written(runner: ChildProcessRunner, path: Path):
+    _wait_for(path)
+    runner.stop()
+
+
+def _wait_for(path: Path):
+    deadline = time.monotonic() + 5
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
 def test_stop_from_another_thread(tmp_path):
     runner = ChildProcessRunner()
     pid_file = tmp_path / 'pids'
-    timer = threading.Timer(0.5, runner.stop)
-    timer.start()
+    threading.Thread(target=_stop_once_written, args=(runner, pid_file)).start()
     start = time.monotonic()
     with pytest.raises(ChildStoppedError):
         runner.run(_start_grandchildren_and_sleep, pid_file, timeout=30)
 
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < 10
     assert all(_is_gone(int(pid)) for pid in pid_file.read_text().split())
 
 
@@ -200,14 +210,18 @@ def test_stop_with_timeout_kills_run_that_takes_longer():
     assert time.monotonic() - start < 5
 
 
-def test_stop_before_run_stops_next_run():
+def _write_marker(marker: Path):
+    marker.write_text('ran')
+
+
+def test_stop_before_run_stops_next_run(tmp_path):
     runner = ChildProcessRunner()
     runner.stop()  # e.g. SIGTERM after the caller fetched a task but before it called run()
-    start = time.monotonic()
+    marker = tmp_path / 'marker'
     with pytest.raises(ChildStoppedError):
-        runner.run(_sleep_and_return, 30, 42, timeout=30)
+        runner.run(_write_marker, marker, timeout=30)
 
-    assert time.monotonic() - start < 5
+    assert not marker.exists()  # not even started
     assert runner.run(_add, 1, 2, timeout=5) == 3  # a stop applies to one run only
 
 
@@ -225,11 +239,45 @@ def test_child_dies_with_its_parent(tmp_path):
     pid_file = tmp_path / 'pid'
     parent = mp.Process(target=_run_in_runner, args=(pid_file,))
     parent.start()
-    deadline = time.monotonic() + 5
-    while not pid_file.exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
+    _wait_for(pid_file)
     assert parent.pid is not None
     os.kill(parent.pid, signal.SIGKILL)
     parent.join()
 
     assert _is_gone(int(pid_file.read_text()))
+
+
+def _leave_process_group_and_sleep(seconds: float):
+    os.setpgid(0, os.getpgid(os.getppid()))  # into the parent's group: killing the child's own group misses it
+    time.sleep(seconds)
+
+
+def test_run_timeout_kills_child_that_left_its_process_group():
+    start = time.monotonic()
+    with pytest.raises(ChildTimeoutError):
+        ChildProcessRunner().run(_leave_process_group_and_sleep, 10, timeout=0.5)
+
+    assert time.monotonic() - start < 3
+
+
+class _KillSelfSoon:
+    """When pickled (the result is pickled right before it is sent), kill the process 10 ms later: while it sends."""
+
+    def __reduce__(self):
+        threading.Timer(0.01, os.kill, args=(os.getpid(), signal.SIGKILL)).start()
+        return str, ('',)
+
+
+def _die_while_sending_result(start_grandchild: bool):
+    if start_grandchild:
+        mp.Process(target=time.sleep, args=(5,)).start()  # inherits the sending end of the pipe
+    return b'x' * 200_000_000, _KillSelfSoon()  # large: sending it takes much longer than 10 ms
+
+
+@pytest.mark.parametrize('start_grandchild', [False, True])
+def test_run_reports_crash_while_sending_result(start_grandchild):
+    start = time.monotonic()
+    with pytest.raises(ChildCrashedError):
+        ChildProcessRunner().run(_die_while_sending_result, start_grandchild, timeout=30)
+
+    assert time.monotonic() - start < 3
