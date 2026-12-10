@@ -39,6 +39,13 @@ def upgrade() -> None:
         postgresql_where=sa.text('summary IS NOT NULL AND cardinality(summary) > 0'),
     )
     op.create_index(
+        'ix_analysis_plugin_uid_nonempty_summary',
+        'analysis',
+        ['plugin', 'uid'],
+        unique=False,
+        postgresql_where=sa.text('summary IS NOT NULL AND cardinality(summary) > 0'),
+    )
+    op.create_index(
         'result_gin_index',
         'analysis',
         ['result'],
@@ -111,6 +118,7 @@ def downgrade() -> None:
     op.create_index('ix_included_files_parent_uid', 'included_files', ['parent_uid'], unique=False)
 
     op.drop_index('result_gin_index', table_name='analysis')
+    op.drop_index('ix_analysis_plugin_uid_nonempty_summary', table_name='analysis')
     op.drop_index('ix_analysis_summary', table_name='analysis')
     op.drop_index('ix_analysis_failed', table_name='analysis')
     op.drop_index('ix_analysis_plugin', table_name='analysis')

@@ -115,6 +115,12 @@ class AnalysisEntry(Base):
             postgresql_where=text('summary IS NOT NULL AND cardinality(summary) > 0'),
         ),
         Index(
+            'ix_analysis_plugin_uid_nonempty_summary',
+            'plugin',
+            'uid',
+            postgresql_where=text('summary IS NOT NULL AND cardinality(summary) > 0'),
+        ),
+        Index(
             'result_gin_index',
             'result',
             postgresql_using='gin',

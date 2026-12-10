@@ -4,7 +4,7 @@ import logging
 from operator import or_
 from typing import TYPE_CHECKING
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import distinct, func, select, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.exc import NoResultFound
@@ -352,8 +352,17 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
         if fo is None:
             raise Exception(f'UID not found: {uid}')
         fo.list_of_all_included_files = self.get_list_of_all_included_files(fo)
+        plugins_with_summary = [
+            plugin for plugin, analysis_result in fo.processed_analysis.items() if 'summary' in analysis_result
+        ]
+        if isinstance(fo, Firmware):
+            summaries_by_plugin = self._collect_all_summaries_for_firmware(fo.uid, plugins_with_summary)
+        else:
+            summaries_by_plugin = self._collect_all_summaries_for_uid_list(
+                fo.list_of_all_included_files, plugins_with_summary
+            )
         for plugin, analysis_result in fo.processed_analysis.items():
-            analysis_result['summary'] = self.get_summary(fo, plugin)
+            analysis_result['summary'] = summaries_by_plugin.get(plugin)
         return fo
 
     def get_summary(self, fo: FileObject, selected_analysis: str, invert: bool = False) -> Summary | None:
@@ -362,25 +371,101 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
             return None
         if 'summary' not in fo.processed_analysis[selected_analysis]:
             return None
-        if not isinstance(fo, Firmware):
-            included_files = fo.list_of_all_included_files or self.get_list_of_all_included_files(fo)
-        else:
-            included_files = self.get_all_files_in_fw(fo.uid).union({fo.uid})
+        if isinstance(fo, Firmware):
+            return self._collect_summary_for_firmware(fo.uid, selected_analysis, invert)
+        included_files = fo.list_of_all_included_files or self.get_list_of_all_included_files(fo)
         return self._collect_summary_for_uid_list(included_files, selected_analysis, invert)
 
+    @staticmethod
+    def _nonempty_summary_filters() -> tuple:
+        return (AnalysisEntry.summary.is_not(None), func.cardinality(AnalysisEntry.summary) > 0)
+
+    @staticmethod
+    def _aggregate_summary_rows(rows: Iterable[tuple[str, list[str] | None]], invert: bool) -> Summary:
+        summary: Summary = {}
+        for uid, summary_list in rows:
+            for item in set(summary_list or []):
+                if invert:
+                    summary.setdefault(uid, []).append(item)
+                else:
+                    summary.setdefault(item, []).append(uid)
+        return summary
+
+    def _collect_summary_for_firmware(self, fw_uid: str, plugin: str, invert: bool) -> Summary:
+        nonempty = self._nonempty_summary_filters()
+        children_query = (
+            select(AnalysisEntry.uid, AnalysisEntry.summary)
+            .join(fw_files_table, AnalysisEntry.uid == fw_files_table.c.file_uid)
+            .filter(
+                fw_files_table.c.root_uid == fw_uid,
+                fw_files_table.c.file_uid != fw_uid,
+                AnalysisEntry.plugin == plugin,
+                *nonempty,
+            )
+        )
+        root_query = select(AnalysisEntry.uid, AnalysisEntry.summary).filter(
+            AnalysisEntry.uid == fw_uid,
+            AnalysisEntry.plugin == plugin,
+            *nonempty,
+        )
+        with self.get_read_only_session() as session:
+            return self._aggregate_summary_rows(session.execute(union_all(children_query, root_query)), invert)
+
     def _collect_summary_for_uid_list(self, uid_list: set[str] | list[str], plugin: str, invert: bool) -> Summary:
+        if not uid_list:
+            return {}
         with self.get_read_only_session() as session:
             query = select(AnalysisEntry.uid, AnalysisEntry.summary).filter(
-                AnalysisEntry.plugin == plugin, AnalysisEntry.uid.in_(uid_list)
+                AnalysisEntry.plugin == plugin,
+                AnalysisEntry.uid.in_(uid_list),
+                *self._nonempty_summary_filters(),
             )
-            summary = {}
-            for uid, summary_list in session.execute(query):  # type: str, list[str]
+            return self._aggregate_summary_rows(session.execute(query), invert)
+
+    def _collect_all_summaries_for_firmware(self, fw_uid: str, plugins: list[str]) -> dict[str, Summary]:
+        summaries: dict[str, Summary] = {plugin: {} for plugin in plugins}
+        if not plugins:
+            return summaries
+        nonempty = self._nonempty_summary_filters()
+        children_query = (
+            select(AnalysisEntry.plugin, AnalysisEntry.uid, AnalysisEntry.summary)
+            .join(fw_files_table, AnalysisEntry.uid == fw_files_table.c.file_uid)
+            .filter(
+                fw_files_table.c.root_uid == fw_uid,
+                fw_files_table.c.file_uid != fw_uid,
+                AnalysisEntry.plugin.in_(plugins),
+                *nonempty,
+            )
+        )
+        root_query = select(AnalysisEntry.plugin, AnalysisEntry.uid, AnalysisEntry.summary).filter(
+            AnalysisEntry.uid == fw_uid,
+            AnalysisEntry.plugin.in_(plugins),
+            *nonempty,
+        )
+        with self.get_read_only_session() as session:
+            for plugin, uid, summary_list in session.execute(union_all(children_query, root_query)):
+                plugin_summary = summaries[plugin]
                 for item in set(summary_list or []):
-                    if invert:
-                        summary.setdefault(uid, []).append(item)
-                    else:
-                        summary.setdefault(item, []).append(uid)
-        return summary
+                    plugin_summary.setdefault(item, []).append(uid)
+        return summaries
+
+    def _collect_all_summaries_for_uid_list(
+        self, uid_list: set[str] | list[str], plugins: list[str]
+    ) -> dict[str, Summary]:
+        summaries: dict[str, Summary] = {plugin: {} for plugin in plugins}
+        if not uid_list or not plugins:
+            return summaries
+        query = select(AnalysisEntry.plugin, AnalysisEntry.uid, AnalysisEntry.summary).filter(
+            AnalysisEntry.plugin.in_(plugins),
+            AnalysisEntry.uid.in_(uid_list),
+            *self._nonempty_summary_filters(),
+        )
+        with self.get_read_only_session() as session:
+            for plugin, uid, summary_list in session.execute(query):
+                plugin_summary = summaries[plugin]
+                for item in set(summary_list or []):
+                    plugin_summary.setdefault(item, []).append(uid)
+        return summaries
 
     # ===== tags =====
 
