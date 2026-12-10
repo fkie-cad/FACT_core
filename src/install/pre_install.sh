@@ -93,9 +93,10 @@ fi
 sudo usermod -aG docker "$FACTUSER"
 
 echo "Installing Python dependencies with uv"
+# uv's installer puts it into ~/.local/bin, which may not be in PATH yet (e.g. before logging in again)
+export PATH="$HOME/.local/bin:$PATH"
 if ! command -v uv > /dev/null; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
-  export PATH="$HOME/.local/bin:$PATH"
 fi
 # install into the active venv if there is one, otherwise into uv's default .venv in the repository root
 if [ -n "${VIRTUAL_ENV}" ]; then

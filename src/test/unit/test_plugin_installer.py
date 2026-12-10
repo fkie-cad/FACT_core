@@ -16,10 +16,10 @@ def _get_installer(base_path: Path) -> AbstractPluginInstaller:
 
 
 @pytest.fixture
-def installed_files(monkeypatch) -> list[Path]:
-    installed = []
-    monkeypatch.setattr('plugins.installer.uv_pip_install', installed.append)
-    return installed
+def install_calls(monkeypatch) -> list[tuple[Path, ...]]:
+    calls = []
+    monkeypatch.setattr('plugins.installer.uv_pip_install', lambda *files: calls.append(files))
+    return calls
 
 
 @pytest.mark.parametrize(
@@ -35,20 +35,21 @@ def installed_files(monkeypatch) -> list[Path]:
         ),
     ],
 )
-def test_install_python_packages_of_external_plugin(tmp_path, installed_files, files, expected):
+def test_install_python_packages_of_external_plugin(tmp_path, install_calls, files, expected):
     for name, content in files.items():
         (tmp_path / name).write_text(content)
 
     _get_installer(tmp_path).install_python_packages()
 
-    assert installed_files == [tmp_path / name for name in expected]
+    # all requirements files of a plug-in are resolved together in a single call
+    assert install_calls == ([tuple(tmp_path / name for name in expected)] if expected else [])
 
 
-def test_install_python_packages_skips_workspace_member(installed_files):
+def test_install_python_packages_skips_workspace_member(install_calls):
     # the dependencies of workspace members are installed from uv.lock with the backend
     plugin_dir = REPO_ROOT / 'src' / 'plugins' / 'analysis' / 'linter'
     assert (plugin_dir / 'pyproject.toml').is_file()
 
     _get_installer(plugin_dir).install_python_packages()
 
-    assert installed_files == []
+    assert install_calls == []

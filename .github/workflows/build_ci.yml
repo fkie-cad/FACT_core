@@ -82,7 +82,8 @@ jobs:
       - name: Unit Tests
         shell: 'script -q -e -c "bash {0}"'
         run: |
-          uv sync --locked --inexact --no-default-groups --active --group test
+          # older branches like stable have no uv.lock and install the test dependencies with install.py
+          if [ -f uv.lock ]; then uv sync --locked --inexact --no-default-groups --active --group test; fi
           pytest --cov=.
       - name: Upload coverage to Codecov
         if: github.event_name != 'merge_group'

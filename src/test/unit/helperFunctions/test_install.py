@@ -1,3 +1,4 @@
+import itertools
 import os
 import shlex
 import subprocess
@@ -91,7 +92,7 @@ def test_uv_workspace_members_are_the_plugins_with_pyproject():
 
 
 def test_uv_pip_install_uses_lock_as_constraints(monkeypatch, tmp_path):
-    requirements_file = tmp_path / 'requirements.txt'
+    requirements_file, pyproject_file = tmp_path / 'requirements.txt', tmp_path / 'pyproject.toml'
     pip_commands, constraints = [], []
     run_cmd = install.run_cmd_with_logging
 
@@ -105,9 +106,12 @@ def test_uv_pip_install_uses_lock_as_constraints(monkeypatch, tmp_path):
 
     monkeypatch.setattr(install, 'is_virtualenv', lambda: True)
     monkeypatch.setattr(install, 'run_cmd_with_logging', run_cmd_except_pip_install)
-    uv_pip_install(requirements_file)
+    uv_pip_install(requirements_file, pyproject_file)
 
     assert len(pip_commands) == 1
-    assert pip_commands[0][pip_commands[0].index('--requirements') + 1] == str(requirements_file)
+    args = pip_commands[0]
+    requirements = [arg for previous, arg in itertools.pairwise(args) if previous == '--requirements']
+    assert requirements == [str(requirements_file), str(pyproject_file)]
     assert any(line.startswith('pytest-xdist==') for line in constraints), 'locked packages should be constraints'
     assert not any(line.startswith('fact-') for line in constraints), 'workspace members should not be constraints'
+    assert not any(line.startswith('sphinx==') for line in constraints), 'the docs group should not be a constraint'

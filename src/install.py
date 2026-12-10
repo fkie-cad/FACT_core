@@ -20,6 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import argparse
 import logging
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -36,7 +37,11 @@ try:
     from install.frontend import _install_docker_images as frontend_install_docker_images
     from install.frontend import main as frontend
 except ImportError:
-    logging.critical('Could not import install dependencies. Please (re-)run install/pre_install.sh', exc_info=True)
+    logging.critical(
+        "Could not import install dependencies. Please activate FACT's venv (e.g. `. .venv/bin/activate`) "
+        'or (re-)run install/pre_install.sh',
+        exc_info=True,
+    )
     sys.exit(1)
 
 PROGRAM_NAME = 'FACT Installer'
@@ -144,7 +149,9 @@ def install_statistic_cronjob() -> None:
     current_dir = get_directory_of_current_file()
     statistic_update_script_path = current_dir / 'update_statistic.py'
     crontab_file_path = current_dir.parent / 'update_statistic.cron'
-    cron_content = f'0    *    *    *    *    {statistic_update_script_path} > /dev/null 2>&1\n'
+    # cron does not activate the venv: run the script with the venv's interpreter
+    python = shlex.quote(sys.executable)
+    cron_content = f'0    *    *    *    *    {python} {statistic_update_script_path} > /dev/null 2>&1\n'
     crontab_file_path.write_text(cron_content)
     crontab_process = subprocess.run(  # noqa: S602
         f'crontab {crontab_file_path}', shell=True, stdout=PIPE, stderr=STDOUT, text=True, check=False

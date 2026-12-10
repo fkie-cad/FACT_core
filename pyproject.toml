@@ -6,7 +6,6 @@ requires-python = ">=3.10"
 
 dependencies = [
     # installation dependencies
-    "virtualenv~=21.2.0",
     "distro~=1.9.0",
     "packaging~=24.2",
     "python-magic==0.4.27",

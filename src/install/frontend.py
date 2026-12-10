@@ -2,8 +2,10 @@ import hashlib
 import logging
 import os
 import platform
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -225,7 +227,7 @@ def _install_bun() -> None:
 def _init_hasura() -> None:
     with OperateInDirectory(INSTALL_DIR.parent / 'storage' / 'graphql' / 'hasura'):
         run_cmd_with_logging('docker compose up -d', env=get_env())
-        run_cmd_with_logging('python3 init_hasura.py')
+        run_cmd_with_logging(f'{shlex.quote(sys.executable)} init_hasura.py')
 
 
 def main(skip_docker: bool, radare: bool, nginx: bool, skip_hasura: bool) -> int:

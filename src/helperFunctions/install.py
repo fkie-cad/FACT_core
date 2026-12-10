@@ -281,26 +281,29 @@ def uv_sync(*args: str) -> None:
     run_cmd_with_logging(command, env={**os.environ, 'UV_PROJECT_ENVIRONMENT': sys.prefix})
 
 
-def uv_pip_install(requirements_file: Path) -> None:
+def uv_pip_install(*requirements_files: Path) -> None:
     """
-    Install the Python dependencies in `requirements_file` (a `requirements.txt` or a `pyproject.toml`) into the
+    Install the Python dependencies in `requirements_files` (`requirements.txt` or `pyproject.toml` files, resolved
+    together) into the
     virtual environment running the installer. This is meant for plug-ins that are not members of FACT's uv workspace
     (e.g. external plug-ins). The versions in `uv.lock` are used as constraints, so FACT's own dependencies are not
     changed: if the requirements contradict them, the installation fails.
 
-    :param requirements_file: The path to the requirements file.
+    The `docs` group is left out of the constraints, because it is never installed into FACT's venv.
+
+    :param requirements_files: The paths to the requirements files.
     """
     _ensure_virtualenv()
     uv = shlex.quote(_find_uv())
     with TemporaryDirectory() as tmp_dir:
-        constraints = Path(tmp_dir) / 'constraints.txt'
+        constraints = shlex.quote(str(Path(tmp_dir) / 'constraints.txt'))
         run_cmd_with_logging(
-            f'{uv} export --frozen --all-packages --all-groups --no-hashes --no-emit-workspace --no-header '
-            f'--no-annotate --quiet --project {shlex.quote(str(REPO_ROOT))} --output-file {constraints}'
+            f'{uv} export --frozen --all-packages --all-groups --no-group docs --no-hashes --no-emit-workspace '
+            f'--no-header --no-annotate --quiet --project {shlex.quote(str(REPO_ROOT))} --output-file {constraints}'
         )
+        requirements = ' '.join(f'--requirements {shlex.quote(str(file))}' for file in requirements_files)
         run_cmd_with_logging(
-            f'{uv} pip install --python {shlex.quote(sys.executable)} '
-            f'--requirements {shlex.quote(str(requirements_file))} --constraints {constraints}'
+            f'{uv} pip install --python {shlex.quote(sys.executable)} {requirements} --constraints {constraints}'
         )
 
 

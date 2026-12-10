@@ -94,12 +94,14 @@ class AbstractPluginInstaller:
         """
         if self.base_path.resolve() in get_uv_workspace_members():
             return
-        requirements_file = self.base_path / 'requirements.txt'
-        if requirements_file.is_file():
-            uv_pip_install(requirements_file)
+        requirements_files = []
+        if (requirements_file := self.base_path / 'requirements.txt').is_file():
+            requirements_files.append(requirements_file)
         pyproject_file = self.base_path / 'pyproject.toml'
         if pyproject_file.is_file() and 'project' in toml.load(pyproject_file):
-            uv_pip_install(pyproject_file)
+            requirements_files.append(pyproject_file)
+        if requirements_files:
+            uv_pip_install(*requirements_files)
 
     def install_other_packages(self) -> None:
         """

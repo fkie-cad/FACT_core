@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
+import shlex
+import sys
 from contextlib import suppress
 from pathlib import Path
-from shlex import split
 from subprocess import PIPE, CalledProcessError, run
 
 from helperFunctions.install import InstallationError, OperateInDirectory, check_distribution
@@ -44,7 +45,7 @@ def configure_postgres(version: int | None = None) -> None:
 
 
 def get_postgres_version() -> int:
-    proc = run(split('psql --version'), text=True, capture_output=True, check=True)  # noqa: S603
+    proc = run(shlex.split('psql --version'), text=True, capture_output=True, check=True)  # noqa: S603
     match = re.search(r'PostgreSQL\)? (\d+).\d+', proc.stdout)
     if match:
         return int(match.groups()[0])
@@ -68,7 +69,8 @@ def main(distribution: str) -> int:
     # initializing DB
     logging.info('Initializing PostgreSQL database')
     with OperateInDirectory('..'):
-        process = run('python3 init_postgres.py', shell=True, text=True, check=False, stderr=PIPE)  # noqa: S602, S607
+        python = shlex.quote(sys.executable)
+        process = run(f'{python} init_postgres.py', shell=True, text=True, check=False, stderr=PIPE)  # noqa: S602
         if process.returncode != 0:
             raise InstallationError(f'Unable to initialize database\n{process.stderr}')
 

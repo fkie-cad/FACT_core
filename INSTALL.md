@@ -38,7 +38,7 @@ git clone https://github.com/fkie-cad/FACT_core.git ~/FACT_core
 ~/FACT_core/src/install/pre_install.sh
 newgrp docker << END
 . ~/FACT_core/.venv/bin/activate
-python3 FACT_core/src/install.py
+python3 ~/FACT_core/src/install.py
 END
 ```
 
@@ -99,8 +99,8 @@ Create the `firmware_file_storage_directory` defined in `fact-core-config.toml`.
 Make sure that the log directory exists as well.
 
 If you have any additional plug-ins, copy/clone them into corresponding `src/plugins/` directory.
-The installer installs their Python dependencies from a `requirements.txt` and/or a `pyproject.toml` (with a
-`[project]` table) in the plug-in's directory.
+If a plug-in has an `install.py`, the installer installs its Python dependencies from a `requirements.txt` and/or a
+`pyproject.toml` (with a `[project]` table) in the plug-in's directory.
 The versions in FACT's `uv.lock` are used as constraints: if a plug-in requires a version of a package that
 contradicts the one FACT uses, the installation fails.
 The Python dependencies of the plug-ins in this repository are part of `uv.lock`: these plug-ins are listed as

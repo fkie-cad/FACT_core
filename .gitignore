@@ -14,6 +14,7 @@ src/plugins/analysis/users_and_passwords/internal/passwords/10k-most-common.txt
 
 # Misc
 __pycache__
+.venv/
 docsrc/_build/
 docs/.buildinfo/
 src/bin
