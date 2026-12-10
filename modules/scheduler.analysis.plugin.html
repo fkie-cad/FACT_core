@@ -67,7 +67,6 @@
 <li class="toctree-l1 current"><a class="reference internal" href="scheduler.html">scheduler</a><ul class="current">
 <li class="toctree-l2 current"><a class="reference internal" href="scheduler.analysis.html">scheduler.analysis</a><ul class="current">
 <li class="toctree-l3 current"><a class="current reference internal" href="#">scheduler.analysis.plugin</a><ul>
-<li class="toctree-l4"><a class="reference internal" href="#scheduler.analysis.plugin.AnalysisExceptionError"><code class="docutils literal notranslate"><span class="pre">AnalysisExceptionError</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#scheduler.analysis.plugin.PluginRunner"><code class="docutils literal notranslate"><span class="pre">PluginRunner</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="#scheduler.analysis.plugin.Worker"><code class="docutils literal notranslate"><span class="pre">Worker</span></code></a></li>
 </ul>
@@ -108,12 +107,6 @@
              
   <section id="module-scheduler.analysis.plugin">
 <span id="scheduler-analysis-plugin"></span><h1>scheduler.analysis.plugin<a class="headerlink" href="#module-scheduler.analysis.plugin" title="Permalink to this heading"></a></h1>
-<dl class="py exception">
-<dt class="sig sig-object py" id="scheduler.analysis.plugin.AnalysisExceptionError">
-<em class="property"><span class="pre">exception</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">scheduler.analysis.plugin.</span></span><span class="sig-name descname"><span class="pre">AnalysisExceptionError</span></span><a class="headerlink" href="#scheduler.analysis.plugin.AnalysisExceptionError" title="Permalink to this definition"></a></dt>
-<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
-</dd></dl>
-
 <dl class="py class">
 <dt class="sig sig-object py" id="scheduler.analysis.plugin.PluginRunner">
 <em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">scheduler.analysis.plugin.</span></span><span class="sig-name descname"><span class="pre">PluginRunner</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">plugin</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schemata</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#scheduler.analysis.plugin.PluginRunner" title="Permalink to this definition"></a></dt>
@@ -304,27 +297,10 @@ The caller of this method has to ensure that the dependencies are fulfilled.</p>
 
 </dd></dl>
 
-<dl class="py exception">
-<dt class="sig sig-object py" id="scheduler.analysis.plugin.Worker.CrashedError">
-<em class="property"><span class="pre">exception</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">CrashedError</span></span><a class="headerlink" href="#scheduler.analysis.plugin.Worker.CrashedError" title="Permalink to this definition"></a></dt>
-<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
-</dd></dl>
-
 <dl class="py attribute">
 <dt class="sig sig-object py" id="scheduler.analysis.plugin.Worker.SIGTERM_TIMEOUT">
 <span class="sig-name descname"><span class="pre">SIGTERM_TIMEOUT</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">5</span></em><a class="headerlink" href="#scheduler.analysis.plugin.Worker.SIGTERM_TIMEOUT" title="Permalink to this definition"></a></dt>
 <dd></dd></dl>
-
-<dl class="py exception">
-<dt class="sig sig-object py" id="scheduler.analysis.plugin.Worker.TimeoutError">
-<em class="property"><span class="pre">exception</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">TimeoutError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">timeout</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#scheduler.analysis.plugin.Worker.TimeoutError" title="Permalink to this definition"></a></dt>
-<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>timeout</strong> (<em>float</em>) – </p>
-</dd>
-</dl>
-</dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="scheduler.analysis.plugin.Worker.is_working">
