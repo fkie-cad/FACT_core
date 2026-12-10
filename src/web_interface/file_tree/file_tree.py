@@ -26,7 +26,7 @@ MIME_TO_ICON_PATH.update(
         'text-x-c': f'/{ICON_URL_BASE}/mimetypes/text-x-csrc.svg',
         'text-x-php': f'/{ICON_URL_BASE}/mimetypes/application-x-php.svg',
         'text-x-script.python': f'/{ICON_URL_BASE}/mimetypes/text-x-python.svg',
-        'text-x-shellscript': f'/{ICON_URL_BASE}/mimetypes/application-x-shellscript.svg',
+        'application-x-yaml': f'/{ICON_URL_BASE}/mimetypes/application-yaml.svg',
     }
 )
 CRYPTO_MIME = 'application-certificate'
@@ -61,15 +61,6 @@ EXTENSION_TO_MIME = {
     'xsd': 'text-xml',
     'yml': 'application-x-yaml',
 }
-# there are some MIME icons prefixed with 'gnome-mime-' -> add them as regular MIME if they are missing
-GNOME_PREFIX = 'gnome-mime-'
-MIME_TO_ICON_PATH.update(
-    {
-        k.replace(GNOME_PREFIX, ''): v
-        for k, v in MIME_TO_ICON_PATH.items()
-        if k.startswith(GNOME_PREFIX) and k.replace(GNOME_PREFIX, '') not in MIME_TO_ICON_PATH
-    }
-)
 SPECIAL_FILES = {
     'authors': 'text-x-credits',
     'license': 'text-x-copying',

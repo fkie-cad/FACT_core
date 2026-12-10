@@ -3,6 +3,12 @@ from __future__ import annotations
 import pytest
 
 from web_interface.file_tree.file_tree import (
+    EXTENSION_TO_MIME,
+    ICON_URL_BASE,
+    MIME_TO_ICON_PATH,
+    SPECIAL_FILES,
+    TYPE_CATEGORY_TO_ICON,
+    WEB_BASE_PATH,
     FileTreeData,
     VirtualPathFileTree,
     _root_is_virtual,
@@ -41,16 +47,33 @@ MIME_PATH = '/static/file_icons/mimetypes/'
         ('text/html', f'{MIME_PATH}text-html.svg'),
         ('text/foobar', f'{MIME_PATH}text-x-generic.svg'),
         ('firmware/generic', '/static/file_icons/firmware.svg'),
-        ('text/plain', f'{MIME_PATH}text-plain.svg'),
-        ('image/png', f'{MIME_PATH}image-png.svg'),
+        ('text/plain', f'{MIME_PATH}text-x-generic.svg'),
+        ('image/png', f'{MIME_PATH}image-x-generic.svg'),
         ('image/foobar', f'{MIME_PATH}image-x-generic.svg'),
-        ('audio/mpeg', f'{MIME_PATH}audio-mpeg.svg'),
+        ('audio/mpeg', f'{MIME_PATH}audio-x-generic.svg'),
         ('audio/foobar', f'{MIME_PATH}audio-x-generic.svg'),
+        ('application/x-yaml', f'{MIME_PATH}application-yaml.svg'),
+        ('application/x-rar', f'{MIME_PATH}application-x-rar.svg'),
+        ('application/javascript', f'{MIME_PATH}application-javascript.svg'),
         ('some unknown mime type', f'{MIME_PATH}unknown.svg'),
     ],
 )
 def test_get_icon_for_mime(mime_type, icon):
     assert get_icon_for_mime(mime_type) == icon
+
+
+def test_icons_exist():
+    icons = [
+        *MIME_TO_ICON_PATH.values(),
+        *TYPE_CATEGORY_TO_ICON.values(),
+        f'/{ICON_URL_BASE}/folder.svg',
+        f'/{ICON_URL_BASE}/not_analyzed.svg',
+    ]
+    missing = [icon for icon in icons if not (WEB_BASE_PATH / icon.lstrip('/')).is_file()]  # also broken links
+    assert missing == []
+    assert [
+        mime for mime in [*EXTENSION_TO_MIME.values(), *SPECIAL_FILES.values()] if mime not in MIME_TO_ICON_PATH
+    ] == []
 
 
 @pytest.mark.parametrize(
