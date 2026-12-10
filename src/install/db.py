@@ -16,7 +16,7 @@ POSTGRES_UPDATE_MESSAGE = (
 )
 
 
-def install_postgres(version: int = POSTGRES_VERSION, codename: str | None = None):
+def install_postgres(version: int = POSTGRES_VERSION, codename: str | None = None) -> None:
     # based on https://www.postgresql.org/download/linux/ubuntu/
     codename = codename or check_distribution()
     command_list = [
@@ -25,26 +25,26 @@ def install_postgres(version: int = POSTGRES_VERSION, codename: str | None = Non
         f'sudo apt-get -y install postgresql-{version}',
     ]
     for command in command_list:
-        process = run(command, text=True, shell=True, check=False, stderr=PIPE)
+        process = run(command, text=True, shell=True, check=False, stderr=PIPE)  # noqa: S602
         if process.returncode != 0:
             raise InstallationError(f'Failed to set up PostgreSQL: {process.stderr}')
 
 
-def configure_postgres(version: int | None = None):
+def configure_postgres(version: int | None = None) -> None:
     if version is None:
         version = POSTGRES_VERSION
     config_path = f'/etc/postgresql/{version}/main/postgresql.conf'
     # increase the maximum number of concurrent connections
-    run(f'sudo sed -i -E "s/max_connections = [0-9]+/max_connections = 999/g" {config_path}', shell=True, check=True)
+    run(f'sudo sed -i -E "s/max_connections = [0-9]+/max_connections = 999/g" {config_path}', shell=True, check=True)  # noqa: S602
     hba_config_path = f'/etc/postgresql/{version}/main/pg_hba.conf'
     # change UNIX domain socket auth mode from peer to user/pw
-    run(f'sudo sed -i -E "s/(local +all +all +)peer/\\1scram-sha-256/g" {hba_config_path}', shell=True, check=True)
+    run(f'sudo sed -i -E "s/(local +all +all +)peer/\\1scram-sha-256/g" {hba_config_path}', shell=True, check=True)  # noqa: S602
     # restart for the changes to take effect
-    run('sudo service postgresql restart', shell=True, check=True)
+    run('sudo service postgresql restart', shell=True, check=True)  # noqa: S602, S607
 
 
 def get_postgres_version() -> int:
-    proc = run(split('psql --version'), text=True, capture_output=True, check=True)
+    proc = run(split('psql --version'), text=True, capture_output=True, check=True)  # noqa: S603
     match = re.search(r'PostgreSQL\)? (\d+).\d+', proc.stdout)
     if match:
         return int(match.groups()[0])
@@ -53,7 +53,7 @@ def get_postgres_version() -> int:
     )
 
 
-def main(distribution):
+def main(distribution: str) -> int:
     postgres_version: int | None = None
     try:
         postgres_version = get_postgres_version()
@@ -68,7 +68,7 @@ def main(distribution):
     # initializing DB
     logging.info('Initializing PostgreSQL database')
     with OperateInDirectory('..'):
-        process = run('python3 init_postgres.py', shell=True, text=True, check=False, stderr=PIPE)
+        process = run('python3 init_postgres.py', shell=True, text=True, check=False, stderr=PIPE)  # noqa: S602, S607
         if process.returncode != 0:
             raise InstallationError(f'Unable to initialize database\n{process.stderr}')
 
