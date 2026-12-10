@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from sqlalchemy import (
+    DDL,
     BigInteger,
     Boolean,
     Column,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     Table,
     delete,
     event,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, CHAR, JSONB, VARCHAR
 from sqlalchemy.ext.mutable import MutableDict, MutableList
@@ -21,6 +23,12 @@ from sqlalchemy.orm import Session, backref, declarative_base, mapped_column, re
 
 Base = declarative_base()
 UID = VARCHAR(78)
+
+event.listen(
+    Base.metadata,
+    'before_create',
+    DDL('CREATE EXTENSION IF NOT EXISTS pg_trgm').execute_if(dialect='postgresql'),
+)
 
 
 # primary_key=True implies `unique=True` and `nullable=False`
@@ -32,7 +40,6 @@ class AnalysisEntry(Base):
     uid = mapped_column(
         UID,
         ForeignKey('file_object.uid', ondelete='CASCADE'),
-        index=True,
         comment='The UID of the file object on which this analysis was performed.',
     )
     plugin = mapped_column(
@@ -92,9 +99,26 @@ class AnalysisEntry(Base):
             name='_analysis_primary_key',
         ),
         Index(
+            'ix_analysis_plugin',
+            'plugin',
+        ),
+        Index(
+            'ix_analysis_failed',
+            'plugin',
+            'uid',
+            postgresql_where=text("result ? 'failed'"),
+        ),
+        Index(
+            'ix_analysis_summary',
+            'summary',
+            postgresql_using='gin',
+            postgresql_where=text('summary IS NOT NULL AND cardinality(summary) > 0'),
+        ),
+        Index(
             'result_gin_index',
             'result',
             postgresql_using='gin',
+            postgresql_ops={'result': 'jsonb_path_ops'},
         ),
         {
             'comment': (
@@ -117,7 +141,6 @@ included_files_table = Table(
         UID,
         ForeignKey('file_object.uid', ondelete='CASCADE'),
         primary_key=True,
-        index=True,
         comment='The UID of the parent file object from which the child was unpacked.',
     ),
     Column(
@@ -142,7 +165,6 @@ fw_files_table = Table(
         UID,
         ForeignKey('file_object.uid', ondelete='CASCADE'),
         primary_key=True,
-        index=True,
         comment='The UID of the root file object which represents the firmware image that was uploaded to FACT.',
     ),
     Column(
@@ -173,6 +195,7 @@ comparisons_table = Table(
         UID,
         ForeignKey('file_object.uid', ondelete='CASCADE'),
         primary_key=True,
+        index=True,
     ),
 )
 
@@ -180,6 +203,18 @@ comparisons_table = Table(
 class FileObjectEntry(Base):
     __tablename__ = 'file_object'
     __table_args__ = (
+        Index('ix_file_object_sha256', 'sha256'),
+        Index(
+            'ix_file_object_file_name_trgm',
+            'file_name',
+            postgresql_using='gin',
+            postgresql_ops={'file_name': 'gin_trgm_ops'},
+        ),
+        Index(
+            'ix_file_object_is_firmware',
+            'uid',
+            postgresql_where=text('is_firmware'),
+        ),
         {
             'comment': (
                 'The file object table. Each entry represents a file that was (recursively) unpacked from a firmware '
@@ -286,6 +321,10 @@ class FileObjectEntry(Base):
 class FirmwareEntry(Base):
     __tablename__ = 'firmware'
     __table_args__ = (
+        Index('ix_firmware_submission_date', text('submission_date DESC')),
+        Index('ix_firmware_vendor_device', 'vendor', 'device_name', 'device_part', 'version'),
+        Index('ix_firmware_device_class', 'device_class'),
+        Index('ix_firmware_tags_gin', 'firmware_tags', postgresql_using='gin'),
         {
             'comment': (
                 'The firmware table. Each entry represents a firmware that was uploaded to FACT. This table only '
@@ -348,6 +387,7 @@ class FirmwareEntry(Base):
 
 class ComparisonEntry(Base):
     __tablename__ = 'comparison'
+    __table_args__ = (Index('ix_comparison_submission_date', text('submission_date DESC')),)
 
     comparison_id = mapped_column(VARCHAR, primary_key=True)
     submission_date = mapped_column(Float, nullable=False)
@@ -386,7 +426,6 @@ class VirtualFilePath(Base):
         UID,
         ForeignKey('file_object.uid', ondelete='CASCADE'),
         nullable=False,
-        index=True,
         comment='The parent file where the file was extracted from.',
     )
     file_uid = mapped_column(
@@ -418,11 +457,11 @@ class VirtualFilePath(Base):
     )
 
     __table_args__ = (
-        # unique constraint: each combination of parent + child + path should be unique
+        # unique constraint: each combination of parent + path + child should be unique
         PrimaryKeyConstraint(
             'parent_uid',
-            'file_uid',
             'file_path',
+            'file_uid',
             name='_vfp_primary_key',
         ),
         {
