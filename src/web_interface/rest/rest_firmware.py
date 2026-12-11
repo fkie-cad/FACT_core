@@ -175,7 +175,12 @@ class RestFirmwareGetWithUid(RestResourceBase):
         Request a specific firmware
         Get the analysis results of a specific firmware by providing the corresponding uid
         """
-        summary = get_boolean_from_request(request.args, 'summary')
+        try:
+            summary = get_boolean_from_request(request.args, 'summary')
+        except ValueError as value_error:
+            return error_message(
+                str(value_error), self.URL, request_data={'uid': uid, 'summary': request.args.get('summary')}
+            )
         if summary:
             firmware = self.db.frontend.get_complete_object_including_all_summaries(uid)
         else:
