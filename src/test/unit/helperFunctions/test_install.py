@@ -1,15 +1,21 @@
+import itertools
 import os
+import shlex
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 
+from helperFunctions import install
 from helperFunctions.install import (
+    REPO_ROOT,
     InstallationError,
     OperateInDirectory,
     _run_shell_command_raise_on_return_code,
-    install_single_pip_package,
+    get_uv_workspace_members,
     read_package_list_from_file,
+    uv_pip_install,
 )
 
 
@@ -72,12 +78,40 @@ def test_read_package_list_from_file():
     assert set(packages) == set(expected_packages)
 
 
-def test_install_single_pip_package_with_environment_marker(monkeypatch):
-    calls = []
-    monkeypatch.setattr('helperFunctions.install.subprocess.run', lambda cmd, **_: calls.append(cmd))
-    requirement = 'Pillow==12.3.0; python_version < "3.11"'
+def test_uv_workspace_members_are_the_plugins_with_pyproject():
+    # the dependencies of an in-repo plug-in are only locked if the plug-in is a workspace member
+    tracked_files = subprocess.run(
+        ['git', 'ls-files', 'src/plugins/*/*/pyproject.toml'],  # noqa: S607
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert tracked_files
+    assert get_uv_workspace_members() == {(REPO_ROOT / file).parent.resolve() for file in tracked_files}
 
-    install_single_pip_package(requirement)
 
-    assert len(calls) == 1
-    assert requirement in calls[0]
+def test_uv_pip_install_uses_lock_as_constraints(monkeypatch, tmp_path):
+    requirements_file, pyproject_file = tmp_path / 'requirements.txt', tmp_path / 'pyproject.toml'
+    pip_commands, constraints = [], []
+    run_cmd = install.run_cmd_with_logging
+
+    def run_cmd_except_pip_install(cmd: str, **kwargs):
+        if ' pip install ' not in cmd:
+            return run_cmd(cmd, **kwargs)  # run `uv export` to check that the constraints are created from uv.lock
+        args = shlex.split(cmd)
+        pip_commands.append(args)
+        constraints.extend(Path(args[args.index('--constraints') + 1]).read_text().splitlines())
+        return None
+
+    monkeypatch.setattr(install, 'is_virtualenv', lambda: True)
+    monkeypatch.setattr(install, 'run_cmd_with_logging', run_cmd_except_pip_install)
+    uv_pip_install(requirements_file, pyproject_file)
+
+    assert len(pip_commands) == 1
+    args = pip_commands[0]
+    requirements = [arg for previous, arg in itertools.pairwise(args) if previous == '--requirements']
+    assert requirements == [str(requirements_file), str(pyproject_file)]
+    assert any(line.startswith('pytest-xdist==') for line in constraints), 'locked packages should be constraints'
+    assert not any(line.startswith('fact-') for line in constraints), 'workspace members should not be constraints'
+    assert not any(line.startswith('sphinx==') for line in constraints), 'the docs group should not be a constraint'

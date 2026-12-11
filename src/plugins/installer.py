@@ -5,11 +5,13 @@ import os
 from pathlib import Path
 
 import distro
+import toml
 
 from helperFunctions.install import (
-    install_pip_packages,
+    get_uv_workspace_members,
     read_package_list_from_file,
     run_cmd_with_logging,
+    uv_pip_install,
 )
 
 
@@ -44,7 +46,7 @@ class AbstractPluginInstaller:
         cwd = os.getcwd()  # noqa: PTH109
         os.chdir(self.base_path)
         self.install_system_packages()
-        self.install_pip_packages()
+        self.install_python_packages()
         self.install_other_packages()
 
         self.install_files()
@@ -84,17 +86,26 @@ class AbstractPluginInstaller:
 
         run_cmd_with_logging(f'sudo {pgk_mgr_cmd} {pkgs_to_install}')
 
-    def install_pip_packages(self) -> None:
+    def install_python_packages(self) -> None:
         """
-        Install packages with pip
+        Install the Python dependencies of a plug-in that is not a member of FACT's uv workspace (e.g. an external
+        plug-in) from its `requirements.txt` and/or its `pyproject.toml` (if it has a `[project]` table). The
+        dependencies of workspace members are part of `uv.lock` and are installed with the backend.
         """
-        requirements_path = self.base_path / 'requirements.txt'
-        if requirements_path.exists():
-            install_pip_packages(requirements_path)
+        if self.base_path.resolve() in get_uv_workspace_members():
+            return
+        requirements_files = []
+        if (requirements_file := self.base_path / 'requirements.txt').is_file():
+            requirements_files.append(requirements_file)
+        pyproject_file = self.base_path / 'pyproject.toml'
+        if pyproject_file.is_file() and 'project' in toml.load(pyproject_file):
+            requirements_files.append(pyproject_file)
+        if requirements_files:
+            uv_pip_install(*requirements_files)
 
     def install_other_packages(self) -> None:
         """
-        Install packages with package managers other than pip/dnf/apt.
+        Install packages with package managers other than uv/dnf/apt.
         """
 
     def install_files(self) -> None:
