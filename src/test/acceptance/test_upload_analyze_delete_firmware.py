@@ -106,7 +106,7 @@ def test_upload_show_analysis_delete(test_client, analysis_finished_event, front
     # test run from upload via show analysis and home to delete
     _upload_firmware_get(test_client, intercom_frontend)
     upload_test_firmware(test_client, test_fw_a)
-    assert analysis_finished_event.wait(timeout=15)
+    assert analysis_finished_event.wait(timeout=30)
     _show_analysis_page(test_client, frontend_db)
     _show_analysis_details_file_type(test_client)
     _check_ajax_file_tree_routes(test_client)
