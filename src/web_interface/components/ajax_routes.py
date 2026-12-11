@@ -10,6 +10,7 @@ from flask import jsonify, render_template
 
 from helperFunctions.data_conversion import boolean_string_to_boolean, make_unicode_string, none_to_none
 from helperFunctions.database import get_shared_session
+from helperFunctions.uid import is_list_of_uids
 from objects.firmware import Firmware
 from web_interface.components.component_base import GET, AppRoute, ComponentBase
 from web_interface.components.hex_highlighting import preview_data_as_hex
@@ -123,9 +124,20 @@ class AjaxRoutes(ComponentBase):
         inverted = boolean_string_to_boolean(inverted)
 
         with get_shared_session(self.db.frontend) as frontend_db:
-            firmware = frontend_db.get_object(uid, analysis_filter=[selected_analysis])
+            firmware = frontend_db.get_object(uid, analysis_filter=[selected_analysis], include_tags=False)
             summary_of_included_files = frontend_db.get_summary(firmware, selected_analysis, invert=inverted)
             root_uid = uid if isinstance(firmware, Firmware) else frontend_db.get_root_uid(uid)
+            nice_list_data = None
+            hid_dict = None
+            if summary_of_included_files:
+                if inverted:
+                    hid_dict = frontend_db.get_hid_dict(set(summary_of_included_files), root_uid=root_uid)
+                else:
+                    all_uids = {file_uid for uid_list in summary_of_included_files.values() for file_uid in uid_list}
+                    if is_list_of_uids(list(all_uids)):
+                        nice_list_data = {
+                            item['uid']: item for item in frontend_db.get_data_for_nice_list(all_uids, root_uid)
+                        }
 
         return render_template(
             'summary.html',
@@ -133,6 +145,8 @@ class AjaxRoutes(ComponentBase):
             root_uid=root_uid,
             selected_analysis=selected_analysis,
             inverted=inverted,
+            nice_list_data=nice_list_data,
+            hid_dict=hid_dict,
         )
 
     @roles_accepted(*PRIVILEGES['status'])

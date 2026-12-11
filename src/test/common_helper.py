@@ -158,7 +158,7 @@ class CommonDatabaseMock:
     def update_view(self, file_name, content):
         pass
 
-    def get_object(self, uid, analysis_filter=None):
+    def get_object(self, uid, analysis_filter=None, include_tags=True):
         if uid == TEST_FW.uid:
             result = deepcopy(TEST_FW)
             result.processed_analysis = {

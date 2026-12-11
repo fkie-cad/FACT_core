@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import logging
-from operator import or_
 from typing import TYPE_CHECKING
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import distinct, exists, func, or_, select, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.exc import NoResultFound
@@ -67,21 +66,28 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
 
     # ===== Read / SELECT =====
 
-    def get_object(self, uid: str, analysis_filter: list[str] | None = None) -> FileObject | Firmware | None:
+    def get_object(
+        self, uid: str, analysis_filter: list[str] | None = None, include_tags: bool = True
+    ) -> FileObject | Firmware | None:
         if self.is_firmware(uid):
-            return self.get_firmware(uid, analysis_filter=analysis_filter)
+            return self.get_firmware(uid, analysis_filter=analysis_filter, include_tags=include_tags)
         return self.get_file_object(uid, analysis_filter=analysis_filter)
 
-    def get_firmware(self, uid: str, analysis_filter: list[str] | None = None) -> Firmware | None:
+    def get_firmware(
+        self, uid: str, analysis_filter: list[str] | None = None, include_tags: bool = True
+    ) -> Firmware | None:
         with self.get_read_only_session() as session:
             fw_entry = session.get(FirmwareEntry, uid)
             if fw_entry is None:
                 return None
-            return self._firmware_from_entry(fw_entry, analysis_filter=analysis_filter)
+            return self._firmware_from_entry(fw_entry, analysis_filter=analysis_filter, include_tags=include_tags)
 
-    def _firmware_from_entry(self, fw_entry: FirmwareEntry, analysis_filter: list[str] | None = None) -> Firmware:
+    def _firmware_from_entry(
+        self, fw_entry: FirmwareEntry, analysis_filter: list[str] | None = None, include_tags: bool = True
+    ) -> Firmware:
         firmware = firmware_from_entry(fw_entry, analysis_filter)
-        firmware.analysis_tags = self._collect_analysis_tags_from_children(firmware.uid)
+        if include_tags:
+            firmware.analysis_tags = self._collect_analysis_tags_from_children(firmware.uid)
         return firmware
 
     def get_file_object(self, uid: str, analysis_filter: list[str] | None = None) -> FileObject | None:
@@ -178,28 +184,55 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
             return result
 
     def get_vfps_for_uid_list(
-        self, uid_list: list[str] | set[str], root_uid: str | None = None
+        self, uid_list: Iterable[str], root_uid: str | None = None
     ) -> dict[str, dict[str, list[str]]]:
         """
         Gets all virtual file paths (see `get_vfps()`) for a list of UIDs. Returns a dictionary with key=uid and
         value=vfp_dict for that file (vfp_dict is the same as the output of `get_vfps()` for that file). If `root_uid`
         is set, only return the paths inside the firmware with UID `root_uid`.
         """
-        if not uid_list:
+        uid_set = set(uid_list)
+        if not uid_set:
             return {}
         with self.get_read_only_session() as session:
-            query = select(VirtualFilePath).filter(VirtualFilePath.file_uid.in_(uid_list))
             if root_uid:
-                query = query.outerjoin(fw_files_table, fw_files_table.c.file_uid == VirtualFilePath.parent_uid)
-                query = query.filter(
-                    or_(
-                        fw_files_table.c.root_uid == root_uid,  # we only want the parents that are in root
-                        VirtualFilePath.parent_uid == root_uid,  # or parent == root (no entry in fw_files_table then)
+                if len(uid_set) > 100:  # noqa: PLR2004
+                    # Scan VFPs of containers belonging to root_uid via _vfp_primary_key (parent_uid, ...)
+                    # instead of passing a huge file_uid IN (...) list across all firmwares.
+                    child_parents = (
+                        select(VirtualFilePath.file_uid, VirtualFilePath.parent_uid, VirtualFilePath.file_path)
+                        .join(fw_files_table, fw_files_table.c.file_uid == VirtualFilePath.parent_uid)
+                        .filter(fw_files_table.c.root_uid == root_uid, VirtualFilePath.parent_uid != root_uid)
                     )
+                    root_parent = select(
+                        VirtualFilePath.file_uid, VirtualFilePath.parent_uid, VirtualFilePath.file_path
+                    ).filter(VirtualFilePath.parent_uid == root_uid)
+                    rows = (row for row in session.execute(union_all(child_parents, root_parent)) if row[0] in uid_set)
+                else:
+                    child_parents = (
+                        select(VirtualFilePath.file_uid, VirtualFilePath.parent_uid, VirtualFilePath.file_path)
+                        .join(fw_files_table, fw_files_table.c.file_uid == VirtualFilePath.parent_uid)
+                        .filter(
+                            fw_files_table.c.root_uid == root_uid,
+                            VirtualFilePath.parent_uid != root_uid,
+                            VirtualFilePath.file_uid.in_(uid_set),
+                        )
+                    )
+                    root_parent = select(
+                        VirtualFilePath.file_uid, VirtualFilePath.parent_uid, VirtualFilePath.file_path
+                    ).filter(
+                        VirtualFilePath.parent_uid == root_uid,
+                        VirtualFilePath.file_uid.in_(uid_set),
+                    )
+                    rows = session.execute(union_all(child_parents, root_parent))
+            else:
+                query = select(VirtualFilePath.file_uid, VirtualFilePath.parent_uid, VirtualFilePath.file_path).filter(
+                    VirtualFilePath.file_uid.in_(uid_set)
                 )
-            result = {}
-            for vfp in session.execute(query).scalars() or []:  # type: VirtualFilePath
-                result.setdefault(vfp.file_uid, {}).setdefault(vfp.parent_uid, []).append(vfp.file_path)
+                rows = session.execute(query)
+            result: dict[str, dict[str, list[str]]] = {}
+            for file_uid, parent_uid, file_path in rows:
+                result.setdefault(file_uid, {}).setdefault(parent_uid, []).append(file_path)
             return result
 
     def get_vfps_in_parent(self, parent_uid: str) -> dict[str, list[str]]:
@@ -217,7 +250,7 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
         return self.get_file_tree_path_for_uid_list([uid], root_uid=root_uid).get(uid, [])
 
     def get_file_tree_path_for_uid_list(
-        self, uid_list: list[str], root_uid: str | None = None
+        self, uid_list: Iterable[str], root_uid: str | None = None
     ) -> dict[str, list[list[str]]]:
         """
         Generate all file paths for a list of UIDs `uid_list`. A path is a list of UIDs representing the path from root
@@ -229,17 +262,55 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
         }
         if `root_uid` is set, include only the paths that start with root_uid.
         """
+        uid_list = list(uid_list)
+        if not uid_list:
+            return {}
         with self.get_read_only_session() as session:
-            top_query = (
-                select(included_files_table)
-                .filter(included_files_table.c.child_uid.in_(uid_list))
-                .cte(recursive=True)  # this makes the query recursive
-            )
-            child = aliased(top_query)
-            parent = aliased(included_files_table)
-            bottom_query = select(
-                top_query.union_all(select(parent).join(child, parent.c.child_uid == child.c.parent_uid))
-            )
+            if root_uid is not None and len(uid_list) > 100:  # noqa: PLR2004
+                # Top-down traversal from root_uid visits only edges in this firmware and avoids duplicate-row
+                # explosions across other firmwares that share common files.
+                top_query = (
+                    select(included_files_table)
+                    .filter(included_files_table.c.parent_uid == root_uid)
+                    .cte(recursive=True)
+                )
+                parent_cte = aliased(top_query)
+                child_tbl = aliased(included_files_table)
+                bottom_query = select(
+                    top_query.union(
+                        select(child_tbl).join(parent_cte, child_tbl.c.parent_uid == parent_cte.c.child_uid)
+                    )
+                )
+            elif root_uid is not None:
+                in_fw = lambda col: or_(  # noqa: E731
+                    col == root_uid,
+                    exists(select(1).where(fw_files_table.c.root_uid == root_uid, fw_files_table.c.file_uid == col)),
+                )
+                top_query = (
+                    select(included_files_table)
+                    .filter(included_files_table.c.child_uid.in_(uid_list), in_fw(included_files_table.c.parent_uid))
+                    .cte(recursive=True)
+                )
+                child = aliased(top_query)
+                parent = aliased(included_files_table)
+                bottom_query = select(
+                    top_query.union(
+                        select(parent)
+                        .join(child, parent.c.child_uid == child.c.parent_uid)
+                        .filter(in_fw(parent.c.parent_uid))
+                    )
+                )
+            else:
+                top_query = (
+                    select(included_files_table)
+                    .filter(included_files_table.c.child_uid.in_(uid_list))
+                    .cte(recursive=True)
+                )
+                child = aliased(top_query)
+                parent = aliased(included_files_table)
+                bottom_query = select(
+                    top_query.union(select(parent).join(child, parent.c.child_uid == child.c.parent_uid))
+                )
             path_dict = self._convert_tuples_to_path(session.execute(bottom_query) or [], uid_list)
 
             for uid, path_list in path_dict.items():
@@ -352,8 +423,17 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
         if fo is None:
             raise Exception(f'UID not found: {uid}')
         fo.list_of_all_included_files = self.get_list_of_all_included_files(fo)
+        plugins_with_summary = [
+            plugin for plugin, analysis_result in fo.processed_analysis.items() if 'summary' in analysis_result
+        ]
+        if isinstance(fo, Firmware):
+            summaries_by_plugin = self._collect_all_summaries_for_firmware(fo.uid, plugins_with_summary)
+        else:
+            summaries_by_plugin = self._collect_all_summaries_for_uid_list(
+                fo.list_of_all_included_files, plugins_with_summary
+            )
         for plugin, analysis_result in fo.processed_analysis.items():
-            analysis_result['summary'] = self.get_summary(fo, plugin)
+            analysis_result['summary'] = summaries_by_plugin.get(plugin)
         return fo
 
     def get_summary(self, fo: FileObject, selected_analysis: str, invert: bool = False) -> Summary | None:
@@ -362,25 +442,101 @@ class DbInterfaceCommon(ReadOnlyDbInterface):
             return None
         if 'summary' not in fo.processed_analysis[selected_analysis]:
             return None
-        if not isinstance(fo, Firmware):
-            included_files = fo.list_of_all_included_files or self.get_list_of_all_included_files(fo)
-        else:
-            included_files = self.get_all_files_in_fw(fo.uid).union({fo.uid})
+        if isinstance(fo, Firmware):
+            return self._collect_summary_for_firmware(fo.uid, selected_analysis, invert)
+        included_files = fo.list_of_all_included_files or self.get_list_of_all_included_files(fo)
         return self._collect_summary_for_uid_list(included_files, selected_analysis, invert)
 
+    @staticmethod
+    def _nonempty_summary_filters() -> tuple:
+        return (AnalysisEntry.summary.is_not(None), func.cardinality(AnalysisEntry.summary) > 0)
+
+    @staticmethod
+    def _aggregate_summary_rows(rows: Iterable[tuple[str, list[str] | None]], invert: bool) -> Summary:
+        summary: Summary = {}
+        for uid, summary_list in rows:
+            for item in set(summary_list or []):
+                if invert:
+                    summary.setdefault(uid, []).append(item)
+                else:
+                    summary.setdefault(item, []).append(uid)
+        return summary
+
+    def _collect_summary_for_firmware(self, fw_uid: str, plugin: str, invert: bool) -> Summary:
+        nonempty = self._nonempty_summary_filters()
+        children_query = (
+            select(AnalysisEntry.uid, AnalysisEntry.summary)
+            .join(fw_files_table, AnalysisEntry.uid == fw_files_table.c.file_uid)
+            .filter(
+                fw_files_table.c.root_uid == fw_uid,
+                fw_files_table.c.file_uid != fw_uid,
+                AnalysisEntry.plugin == plugin,
+                *nonempty,
+            )
+        )
+        root_query = select(AnalysisEntry.uid, AnalysisEntry.summary).filter(
+            AnalysisEntry.uid == fw_uid,
+            AnalysisEntry.plugin == plugin,
+            *nonempty,
+        )
+        with self.get_read_only_session() as session:
+            return self._aggregate_summary_rows(session.execute(union_all(children_query, root_query)), invert)
+
     def _collect_summary_for_uid_list(self, uid_list: set[str] | list[str], plugin: str, invert: bool) -> Summary:
+        if not uid_list:
+            return {}
         with self.get_read_only_session() as session:
             query = select(AnalysisEntry.uid, AnalysisEntry.summary).filter(
-                AnalysisEntry.plugin == plugin, AnalysisEntry.uid.in_(uid_list)
+                AnalysisEntry.plugin == plugin,
+                AnalysisEntry.uid.in_(uid_list),
+                *self._nonempty_summary_filters(),
             )
-            summary = {}
-            for uid, summary_list in session.execute(query):  # type: str, list[str]
+            return self._aggregate_summary_rows(session.execute(query), invert)
+
+    def _collect_all_summaries_for_firmware(self, fw_uid: str, plugins: list[str]) -> dict[str, Summary]:
+        summaries: dict[str, Summary] = {plugin: {} for plugin in plugins}
+        if not plugins:
+            return summaries
+        nonempty = self._nonempty_summary_filters()
+        children_query = (
+            select(AnalysisEntry.plugin, AnalysisEntry.uid, AnalysisEntry.summary)
+            .join(fw_files_table, AnalysisEntry.uid == fw_files_table.c.file_uid)
+            .filter(
+                fw_files_table.c.root_uid == fw_uid,
+                fw_files_table.c.file_uid != fw_uid,
+                AnalysisEntry.plugin.in_(plugins),
+                *nonempty,
+            )
+        )
+        root_query = select(AnalysisEntry.plugin, AnalysisEntry.uid, AnalysisEntry.summary).filter(
+            AnalysisEntry.uid == fw_uid,
+            AnalysisEntry.plugin.in_(plugins),
+            *nonempty,
+        )
+        with self.get_read_only_session() as session:
+            for plugin, uid, summary_list in session.execute(union_all(children_query, root_query)):
+                plugin_summary = summaries[plugin]
                 for item in set(summary_list or []):
-                    if invert:
-                        summary.setdefault(uid, []).append(item)
-                    else:
-                        summary.setdefault(item, []).append(uid)
-        return summary
+                    plugin_summary.setdefault(item, []).append(uid)
+        return summaries
+
+    def _collect_all_summaries_for_uid_list(
+        self, uid_list: set[str] | list[str], plugins: list[str]
+    ) -> dict[str, Summary]:
+        summaries: dict[str, Summary] = {plugin: {} for plugin in plugins}
+        if not uid_list or not plugins:
+            return summaries
+        query = select(AnalysisEntry.plugin, AnalysisEntry.uid, AnalysisEntry.summary).filter(
+            AnalysisEntry.plugin.in_(plugins),
+            AnalysisEntry.uid.in_(uid_list),
+            *self._nonempty_summary_filters(),
+        )
+        with self.get_read_only_session() as session:
+            for plugin, uid, summary_list in session.execute(query):
+                plugin_summary = summaries[plugin]
+                for item in set(summary_list or []):
+                    plugin_summary.setdefault(item, []).append(uid)
+        return summaries
 
     # ===== tags =====
 
