@@ -179,6 +179,12 @@ class TestRestFirmware:
         assert 'firmware' in result
         assert 'summary' in result['firmware']['analysis']['dummy'], 'included file summaries should be included'
 
+    def test_request_with_bad_summary_flag(self, test_client):
+        response = test_client.get(f'/rest/firmware/{TEST_FW.uid}?summary=invalid')
+        assert response.status_code == 400
+        assert response.json['status'] == 1
+        assert 'summary must be true or false' in response.json['error_message']
+
     def test_delete_success(self, test_client):
         result = test_client.delete(f'/rest/firmware/{TEST_FW.uid}').json
         assert 'error_message' not in result

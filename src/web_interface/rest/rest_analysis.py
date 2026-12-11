@@ -83,7 +83,15 @@ class RestAnalysis(RestResourceBase):
 
         file_object.scheduled_analysis = [plugin]
         if 'force' in request.args:
-            force_flag = get_boolean_from_request(request.args, 'force')
+            try:
+                force_flag = get_boolean_from_request(request.args, 'force')
+            except ValueError as value_error:
+                return error_message(
+                    str(value_error),
+                    self.URL,
+                    request_data={**request_data, 'force': request.args.get('force')},
+                    return_code=HTTPStatus.BAD_REQUEST,
+                )
             file_object.force_update = force_flag
         success = self.intercom.add_single_file_task(file_object)
 

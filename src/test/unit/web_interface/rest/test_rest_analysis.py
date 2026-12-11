@@ -86,3 +86,10 @@ class TestRestAnalysis:
 
         assert 'success' in result, 'missing field in result'
         assert result['success'], 'put should be successful'
+
+    def test_put_analysis_bad_force_flag(self, test_client):
+        response = test_client.put(f'/rest/analysis/{TEST_FW.uid}/{PLUGIN}?force=invalid')
+
+        assert response.status_code == 400
+        assert response.json['status'] == 1
+        assert 'force must be true or false' in response.json['error_message']
