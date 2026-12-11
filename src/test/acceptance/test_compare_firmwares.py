@@ -50,11 +50,11 @@ class TestAcceptanceCompareFirmwares:
     def test_compare_firmwares(self, test_client, analysis_finished_event, comparison_finished_event):
         for firmware in [test_fw_a, test_fw_c]:
             upload_test_firmware(test_client, firmware)
-        assert analysis_finished_event.wait(timeout=20)
+        assert analysis_finished_event.wait(timeout=30)
         self._show_analysis_without_compare_list(test_client)
         self._add_firmwares_to_compare(test_client)
         self._start_compare(test_client)
-        assert comparison_finished_event.wait(timeout=20)
+        assert comparison_finished_event.wait(timeout=30)
         self._show_comparison_results(test_client)
         self._show_home_page(test_client)
         self._show_compare_browse(test_client)

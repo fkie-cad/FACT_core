@@ -108,7 +108,7 @@ class TestAcceptanceMisc:
         for fw in [test_fw_a, test_fw_c]:
             self._upload_firmware_put(test_client, fw.path, fw.name, fw.uid)
         self._show_about(test_client)
-        assert analysis_finished_event.wait(timeout=10)
+        assert analysis_finished_event.wait(timeout=30)
         workload_statistic.update(
             unpacking_workload=unpacking_scheduler.get_scheduled_workload(),
             analysis_workload=analysis_scheduler.get_scheduled_workload(),

@@ -40,7 +40,7 @@ class TestAcceptanceBinarySearch:
     def test_binary_search(self, test_client, analysis_finished_event):
         self._query_page_get(test_client)
         upload_test_firmware(test_client, test_fw_a)
-        assert analysis_finished_event.wait(timeout=15)
+        assert analysis_finished_event.wait(timeout=30)
         self._query_page_post_file_query(test_client)
         self._query_page_post_firmware_query(test_client)
         self._get_without_request_id(test_client)

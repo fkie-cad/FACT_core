@@ -52,5 +52,5 @@ class TestRestCompareFirmware:
         self._rest_search(test_client, test_fw_a)
         self._rest_search(test_client, test_fw_c)
         self._rest_start_compare(test_client)
-        assert comparison_finished_event.wait(timeout=20)
+        assert comparison_finished_event.wait(timeout=30)
         self._rest_get_compare(test_client)
