@@ -35,7 +35,7 @@ class AnalysisPlugin(AnalysisPluginV0):
                 description=(
                     'search for UNIX, httpd, and mosquitto password files, parse them and try to crack the passwords'
                 ),
-                version=Version(1, 1, 0),
+                version=Version(1, 1, 1),
                 Schema=self.Schema,
                 mime_blacklist=MIME_BLACKLIST_NON_EXECUTABLE,
             ),

@@ -4,6 +4,7 @@ import pytest
 
 from ..code.password_file_analyzer import AnalysisPlugin
 from ..internal.crack_password import _parse_john_output, crack_hash
+from ..internal.credentials_finder import MosquittoCredentialFinder
 
 TEST_DATA_DIR = Path(__file__).parent / 'data'
 PW_TYPES = ['unix', 'mosquitto', 'http']
@@ -111,3 +112,25 @@ JOHN_SUCCESS_OUTPUT = (
 )
 def test_parse_output(john_output, expected_result):
     assert _parse_john_output(john_output) == expected_result
+
+
+@pytest.mark.parametrize(
+    'invalid_salt',
+    [
+        b'abcde',  # invalid base64 length (len % 4 == 1)
+        b'ab',  # incorrect base64 padding
+        b'===',  # invalid leading padding
+    ],
+)
+def test_mosquitto_invalid_base64_salt(invalid_salt):
+    entry = b'test:$6$' + invalid_salt + b'$' + b'A' * 86 + b'=='
+    results = MosquittoCredentialFinder.find_credentials(entry)
+
+    assert len(results) == 1
+    result = results[0]
+    assert result.username == 'test'
+    assert result.type == 'mosquitto'
+    assert result.password is None
+    assert result.password_hash is None
+    assert result.error is not None
+    assert 'base64' in result.error.lower()
