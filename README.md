@@ -239,3 +239,5 @@ others.
 >
 > Some plugins may have different licenses.
 > If so, a license file is provided in the plugin's folder.
+> The file tree icons in `src/web_interface/static/file_icons` are taken from the Papirus icon theme
+> (GPL-3.0-only, see the README in that folder).

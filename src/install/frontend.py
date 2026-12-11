@@ -34,8 +34,6 @@ BUN_VERSION_FILE = INSTALL_DIR / 'bun-version.txt'
 BUN_INSTALL_DIR = Path(__file__).resolve().parent.parent / 'bin'
 BUN_BINARY = BUN_INSTALL_DIR / 'bun'
 CONFIG_DIR = INSTALL_DIR.parent / 'config'
-MIME_ICON_DIR = STATIC_WEB_DIR / 'file_icons'
-ICON_THEME_INSTALL_PATH = Path('/usr/share/icons/Papirus/24x24')
 BUN_SHA256 = {
     'x86_64': '3e730528d89775f03f87f05c06787c4df4099d0a37f3f252e7b829cb23816e18',
     'aarch64': 'efa9813da5ed72423bf847f916e8d2c47c0d776add972354026a75e10da9aa21',
@@ -162,20 +160,6 @@ def _install_docker_images(radare: bool) -> None:
         raise InstallationError(f'Failed to pull pdf report container:\n{docker_process.stdout}')
 
 
-def _copy_mime_icons() -> None:
-    # copy mime icons to the static folder so that they can be used by the web server
-    for source, target in [
-        ('mimetypes', 'mimetypes'),
-        ('devices/audio-card.svg', 'firmware.svg'),
-        ('devices/media-floppy.svg', 'filesystem.svg'),
-        ('places/folder-brown.svg', 'folder.svg'),
-        ('status/dialog-error.svg', 'not_analyzed.svg'),
-        ('emblems/emblem-symbolic-link.svg', 'mimetypes/inode-symlink.svg'),
-        ('apps/tux.svg', 'linux.svg'),
-    ]:
-        run_cmd_with_logging(f'cp -rL {ICON_THEME_INSTALL_PATH / source} {MIME_ICON_DIR / target}')
-
-
 def extract_bun_bin(version: str, expected_sha256: str, asset: str) -> None:
     url = f'https://github.com/oven-sh/bun/releases/download/bun-v{version}/{asset}.zip'
 
@@ -258,10 +242,6 @@ def main(skip_docker: bool, radare: bool, nginx: bool, skip_hasura: bool) -> int
 
     if not skip_hasura:
         _init_hasura()
-
-    if not MIME_ICON_DIR.is_dir():
-        MIME_ICON_DIR.mkdir()
-        _copy_mime_icons()
 
     with OperateInDirectory(INSTALL_DIR.parent.parent):
         with suppress(FileNotFoundError):

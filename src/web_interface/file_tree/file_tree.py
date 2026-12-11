@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Iterable, NamedTuple, Optional
+from typing import TYPE_CHECKING, NamedTuple
 
 from web_interface.file_tree.file_tree_node import FileTreeNode
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 WEB_BASE_PATH = Path(__file__).parent.parent
 ICON_URL_BASE = 'static/file_icons'
@@ -23,7 +26,7 @@ MIME_TO_ICON_PATH.update(
         'text-x-c': f'/{ICON_URL_BASE}/mimetypes/text-x-csrc.svg',
         'text-x-php': f'/{ICON_URL_BASE}/mimetypes/application-x-php.svg',
         'text-x-script.python': f'/{ICON_URL_BASE}/mimetypes/text-x-python.svg',
-        'text-x-shellscript': f'/{ICON_URL_BASE}/mimetypes/application-x-shellscript.svg',
+        'application-x-yaml': f'/{ICON_URL_BASE}/mimetypes/application-yaml.svg',
     }
 )
 CRYPTO_MIME = 'application-certificate'
@@ -58,15 +61,6 @@ EXTENSION_TO_MIME = {
     'xsd': 'text-xml',
     'yml': 'application-x-yaml',
 }
-# there are some MIME icons prefixed with 'gnome-mime-' -> add them as regular MIME if they are missing
-GNOME_PREFIX = 'gnome-mime-'
-MIME_TO_ICON_PATH.update(
-    {
-        k.replace(GNOME_PREFIX, ''): v
-        for k, v in MIME_TO_ICON_PATH.items()
-        if k.startswith(GNOME_PREFIX) and k.replace(GNOME_PREFIX, '') not in MIME_TO_ICON_PATH
-    }
-)
 SPECIAL_FILES = {
     'authors': 'text-x-credits',
     'license': 'text-x-copying',
@@ -194,7 +188,7 @@ class VirtualPathFileTree:
         self.parent_uid = parent_uid
         self.fo_data: FileTreeData = fo_data
         self.whitelist = whitelist
-        self.virtual_file_paths: Optional[list[str]] = (
+        self.virtual_file_paths: list[str] | None = (
             fo_data.virtual_file_path.get(parent_uid) if fo_data.virtual_file_path else None
         )
 
