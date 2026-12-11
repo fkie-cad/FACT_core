@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import abc
+import binascii
 import logging
 import re
 from base64 import b64decode
-from typing import Optional
 
 import pydantic
 from pydantic import Field
@@ -19,9 +19,9 @@ class CredentialResult(pydantic.BaseModel):
     username: str = Field(description='The username.')
     full_entry: str = Field(description='The full entry in unparsed form.')
     type: str = Field(description='The type of credential (UNIX, htpasswd, etc.).')
-    password_hash: Optional[str] = Field(description='The password in hashed form.', default=None)
-    password: Optional[str] = Field(description='The password (if the hash was available and cracked).', default=None)
-    error: Optional[str] = Field(
+    password_hash: str | None = Field(description='The password in hashed form.', default=None)
+    password: str | None = Field(description='The password (if the hash was available and cracked).', default=None)
+    error: str | None = Field(
         description='Error message (if cracking the password hash was not successful).',
         default=None,
     )
@@ -40,8 +40,7 @@ class CredentialFinder(abc.ABC):
 
     @staticmethod
     @abc.abstractmethod
-    def _parse_entry(entry: bytes) -> CredentialResult:
-        ...
+    def _parse_entry(entry: bytes) -> CredentialResult: ...
 
 
 class UnixCredentialFinder(CredentialFinder):
@@ -103,7 +102,21 @@ class MosquittoCredentialFinder(CredentialFinder):
     @staticmethod
     def _parse_entry(entry: bytes) -> CredentialResult:
         user, _, _, salt_hash, passwd_hash, *_ = re.split(r'[:$]', _to_str(entry))
-        passwd_entry = f'{user}:$dynamic_82${b64decode(passwd_hash).hex()}$HEX${b64decode(salt_hash).hex()}'
+        try:
+            decoded_hash = b64decode(passwd_hash, validate=True).hex()
+            decoded_salt = b64decode(salt_hash, validate=True).hex()
+        except binascii.Error as err:
+            error = f'Could not decode base64 Mosquitto hash or salt: {err}'
+            logging.warning(error)
+            return CredentialResult(
+                username=user,
+                full_entry=_to_str(entry),
+                type='mosquitto',
+                password_hash=None,
+                password=None,
+                error=error,
+            )
+        passwd_entry = f'{user}:$dynamic_82${decoded_hash}$HEX${decoded_salt}'
         password, error = crack_hash(passwd_entry.encode(), '--format=dynamic_82')
         return CredentialResult(
             username=user,
