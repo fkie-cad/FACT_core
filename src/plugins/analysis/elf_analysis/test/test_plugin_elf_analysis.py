@@ -12,6 +12,7 @@ from ..code.elf_analysis import (
     ElfHeader,
     _behaviour_class_applies,
     _get_behavior_classes,
+    _get_segment_flags,
     _get_symbols_version_entries,
 )
 
@@ -129,6 +130,8 @@ class TestElfAnalysis:
         assert result.sections[2].type == 'NOTE'
         assert len(result.segments) == 12
         assert result.segments[0].flags == ['read']
+        assert result.segments[3].flags == ['read', 'execute']
+        assert result.segments[5].flags == ['read', 'write']
         assert result.behavior_classes == ['stringops', 'libc']
         assert any(f.name == 'puts' for f in result.imported_functions)
 
@@ -140,3 +143,18 @@ class TestElfAnalysis:
         with test_file.open('rb') as fp:
             result = analysis_plugin.analyze(fp, {}, {})
         assert result.mod_info == {'foo': 'bar', 'key': 'value'}
+
+    @pytest.mark.parametrize(
+        ('flag_value', 'expected'),
+        [
+            (0x0, ['None']),
+            (0x1, ['execute']),
+            (0x2, ['write']),
+            (0x4, ['read']),
+            (0x5, ['read', 'execute']),
+            (0x6, ['read', 'write']),
+            (0x7, ['read', 'write', 'execute']),
+        ],
+    )
+    def test_get_segment_flags(self, flag_value, expected):
+        assert _get_segment_flags(flag_value) == expected
