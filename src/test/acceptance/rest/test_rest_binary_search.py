@@ -40,7 +40,9 @@ class TestRestBinarySearch:
         assert 'rulename' in results['binary_search_results']
 
     def _wait_for_binary(self, path: Path):
-        timeout = time() + 5
+        # generous timeout: on CI, this may be the first test of a pytest-xdist worker, and its upload waits for the
+        # unpacking containers to start while the other workers start theirs at the same time
+        timeout = time() + 30
         while time() < timeout:
             if path.is_file():
                 return
