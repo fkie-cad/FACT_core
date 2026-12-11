@@ -10,7 +10,7 @@ from test.common_helper import get_test_data_dir
 
 
 @pytest.fixture(autouse=True)
-def _autouse_intercom_backend_binding(intercom_backend_binding):  # noqa: ARG001
+def _autouse_intercom_backend_binding(intercom_backend_binding):
     pass
 
 
@@ -67,9 +67,9 @@ class TestAcceptanceMisc:
         rv = test_client.get('/')
         assert b'backend cpu load' in rv.data
         assert b'test comment' in rv.data
-        assert (
-            rv.data.count(f'onclick="location.href=\'/analysis/{test_fw_a.uid}\'"'.encode()) == 2
-        ), 'There should be two analysis links: one for latest comments and one for latest submissions'
+        assert rv.data.count(f'onclick="location.href=\'/analysis/{test_fw_a.uid}\'"'.encode()) == 2, (
+            'There should be two analysis links: one for latest comments and one for latest submissions'
+        )
 
     def _show_system_monitor(self, test_client):
         rv = test_client.get('/system_health')
@@ -91,7 +91,6 @@ class TestAcceptanceMisc:
         )
 
     @pytest.mark.SchedulerTestConfig(
-        # fmt: off
         # two firmware container with 3 included files each times two mandatory plugins
         items_to_analyze=4 * 2 * 2,
     )
