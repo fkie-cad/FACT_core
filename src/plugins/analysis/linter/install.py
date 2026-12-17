@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 
 try:
+    from helperFunctions.docker import pull_docker_image
     from helperFunctions.install import run_cmd_with_logging
     from plugins.installer import AbstractPluginInstaller
 except ImportError:
@@ -13,6 +14,7 @@ except ImportError:
     SRC_PATH = Path(__file__).absolute().parent.parent.parent.parent
     sys.path.append(str(SRC_PATH))
 
+    from helperFunctions.docker import pull_docker_image
     from helperFunctions.install import run_cmd_with_logging
     from plugins.installer import AbstractPluginInstaller
 
@@ -26,10 +28,13 @@ class LinterInstaller(AbstractPluginInstaller):
         run_cmd_with_logging('sudo luarocks install luafilesystem')
 
     def install_docker_images(self) -> None:
-        run_cmd_with_logging('docker pull crazymax/linguist')
-        run_cmd_with_logging('docker pull cytopia/eslint')
-        run_cmd_with_logging('docker pull ghcr.io/phpstan/phpstan')
-        run_cmd_with_logging('docker pull pipelinecomponents/rubocop')
+        for image in (
+            'crazymax/linguist',
+            'cytopia/eslint',
+            'ghcr.io/phpstan/phpstan',
+            'pipelinecomponents/rubocop',
+        ):
+            pull_docker_image(image)
 
 
 # Alias for generic use

@@ -30,3 +30,6 @@ semver~=3.0.4
 
 # jinja filters
 bitmath~=2.0.0
+
+#docker 
+docker~=7.1.0

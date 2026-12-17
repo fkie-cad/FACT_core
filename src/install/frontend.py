@@ -14,6 +14,7 @@ from subprocess import PIPE, STDOUT
 import distro
 
 import config
+from helperFunctions.docker import pull_docker_image
 from helperFunctions.install import (
     InstallationError,
     OperateInDirectory,
@@ -150,16 +151,8 @@ def _install_docker_images(radare: bool) -> None:
 
     # pull pdf report container
     logging.info('Pulling pdf report container')
-    docker_process = subprocess.run(  # noqa: S602
-        f'docker pull {config.frontend.pdf_report_image}',
-        shell=True,
-        stdout=PIPE,
-        stderr=STDOUT,
-        text=True,
-        check=False,
-    )
-    if docker_process.returncode != 0:
-        raise InstallationError(f'Failed to pull pdf report container:\n{docker_process.stdout}')
+
+    pull_docker_image('fkiecad/fact_pdf_report')
 
 
 def _copy_mime_icons() -> None:

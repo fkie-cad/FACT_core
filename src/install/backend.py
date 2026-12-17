@@ -11,6 +11,7 @@ import distro
 
 import config
 from compile_yara_signatures import main as compile_signatures
+from helperFunctions.docker import pull_docker_image
 from helperFunctions.fileSystem import get_src_dir
 from helperFunctions.install import (
     InstallationError,
@@ -64,12 +65,7 @@ def main(skip_docker: bool) -> int:
 def _install_docker_images() -> None:
     # pull extraction docker container
     logging.info('Pulling fact extraction container')
-    # FixMe: install docker images using Docker Python API: client.images.pull("...")
-    docker_process = subprocess.run(  # noqa: S602
-        '/usr/bin/docker pull fkiecad/fact_extractor', shell=True, stdout=PIPE, stderr=STDOUT, text=True, check=False
-    )
-    if docker_process.returncode != 0:
-        raise InstallationError(f'Failed to pull extraction container:\n{docker_process.stdout}')
+    pull_docker_image('fkiecad/fact_extractor')
 
 
 def install_plugin_docker_images() -> None:
