@@ -5,8 +5,12 @@ import os
 from pathlib import Path
 
 import distro
+import docker
+from docker.errors import BuildError, DockerException
+from requests.exceptions import RequestException
 
 from helperFunctions.install import (
+    InstallationError,
     install_pip_packages,
     read_package_list_from_file,
     run_cmd_with_logging,
@@ -108,10 +112,52 @@ class AbstractPluginInstaller:
         manager
         """
 
-    def _build_docker_image(self, tag: str, dockerfile_path: Path | None = None) -> None:
-        if not dockerfile_path:
-            dockerfile_path = self.base_path / 'docker'
-        run_cmd_with_logging(f'docker build -t {tag} {dockerfile_path}')
+    def _build_docker_image(
+        self,
+        tag: str,
+        context_path: Path | str | None = None,
+    ) -> None:
+        context = Path(context_path or 'docker')
+
+        if not context.is_absolute():
+            context = self.base_path / context
+
+        logging.info('Building Docker image %s from %s', tag, context)
+
+        client = None
+
+        try:
+            client = docker.from_env(timeout=600)
+
+            _, logs = client.images.build(
+                path=str(context),
+                tag=tag,
+                rm=True,
+                forcerm=True,
+            )
+
+            for chunk in logs:
+                if 'stream' in chunk:
+                    logging.debug(chunk['stream'].rstrip())
+
+                elif 'status' in chunk:
+                    status = chunk['status']
+                    progress = chunk.get('progress', '')
+                    logging.debug('%s %s', status, progress)
+
+        except BuildError as error:
+            build_output = '\n'.join(chunk.get('stream', chunk.get('error', '')) for chunk in error.build_log)
+
+            raise InstallationError(f'Failed to build Docker image {tag}:\n{error}\n{build_output}') from error
+
+        except (DockerException, RequestException, OSError) as error:
+            raise InstallationError(f'Failed to build Docker image {tag}:\n{error}') from error
+
+        finally:
+            if client is not None:
+                client.close()
+
+        logging.info('Successfully built Docker image %s', tag)
 
 
 def _read_packages(package_file: Path) -> list[str]:

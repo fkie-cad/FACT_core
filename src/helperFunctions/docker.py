@@ -6,6 +6,8 @@ import docker
 from docker.errors import APIError, DockerException, ImageNotFound
 from requests.exceptions import ReadTimeout, RequestException
 
+from helperFunctions.install import InstallationError
+
 
 def run_docker_container(
     image: str, logging_label: str = 'Docker', timeout: int = 300, combine_stderr_stdout: bool = False, **kwargs
@@ -62,6 +64,8 @@ def run_docker_container(
             container.stop()
             container.remove(v=True)
 
+        client.close()
+
     # We do not know the docker entrypoint so we just insert a generic "entrypoint"
     command = kwargs.get('command')
     if isinstance(command, str):
@@ -72,3 +76,26 @@ def run_docker_container(
         args = ['entrypoint']
 
     return CompletedProcess(args=args, returncode=exit_code, stdout=stdout, stderr=stderr)
+
+
+def pull_docker_image(image_name: str, tag: str = 'latest') -> None:
+    """
+    Pull a docker image from its registry.
+
+    :param image_name: Repository name, e.g. fkiecad/fact_extractor
+    :param tag: Image tag
+    :raises InstallationError: If the image could not be pulled
+    """
+    logging.info('Pulling Docker image %s:%s', image_name, tag)
+
+    try:
+        client = docker.from_env(timeout=600)
+    except (DockerException, RequestException, OSError) as error:
+        raise InstallationError(f'Failed to connect to docker daemon:\n{error}') from error
+
+    try:
+        client.images.pull(image_name, tag=tag)
+    except (DockerException, RequestException, OSError) as error:
+        raise InstallationError(f'Failed to pull Docker image {image_name}:{tag}:\n{error}') from error
+    finally:
+        client.close()

@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 try:
-    from helperFunctions.install import run_cmd_with_logging
+    from helperFunctions.docker import pull_docker_image
     from plugins.installer import AbstractPluginInstaller
 except ImportError:
     import sys
@@ -12,7 +12,6 @@ except ImportError:
     SRC_PATH = Path(__file__).absolute().parent.parent.parent.parent
     sys.path.append(str(SRC_PATH))
 
-    from helperFunctions.install import run_cmd_with_logging
     from plugins.installer import AbstractPluginInstaller
 
 
@@ -20,8 +19,8 @@ class InputVectorsInstaller(AbstractPluginInstaller):
     base_path = Path(__file__).resolve().parent
 
     def install_docker_images(self) -> None:
-        run_cmd_with_logging(f'docker build -t input-vectors {self.base_path}')
-        run_cmd_with_logging('docker pull fkiecad/radare-web-gui:latest')
+        self._build_docker_image('input-vectors:latest', self.base_path)
+        pull_docker_image('fkiecad/radare-web-gui')
 
 
 # Alias for generic use
