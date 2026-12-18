@@ -22,12 +22,39 @@ decompiling.
 - All work is collected on `r2-replacement`; each chunk below is one PR onto it (≤ 500 reviewed
   lines, vendored/downloaded files excluded).
 - Once all chunks are merged, one atomic PR `r2-replacement` → `master`.
+- Build CI only runs automatically for PRs onto `master`: start it per chunk branch via
+  `workflow_dispatch` (pre-commit runs on every PR and lints all changed files with the full ruff
+  rule set, so pre-existing findings in touched files are fixed in a separate `chore` commit).
+- Bot commits are authored as `fact-agent <366909553+fact-agent@users.noreply.github.com>`; the
+  account's real address is rejected by GitHub's email privacy push protection.
 
 ## Analysis defaults
 
 - Files with loader information ≤ 4 MB: `aa; aac; aar`, button for full analysis (`aaa`).
 - Larger than 4 MB: `aa; aac`, buttons for `aar` and `aaa`.
 - Raw blobs: `af @ <entries>; aac; aar`, optional prelude search (`aap`).
+
+## Evaluation notes (r2 6.2.6, December 2026)
+
+- Build: `radare2-<ver>-wasi-api.zip` from the radare2 GitHub releases contains one `radare2.wasm`
+  (47 MB, 19 MB gzipped). It is a WASI reactor: call `_initialize` (or the shim's `initialize`),
+  then `r_core_new()`; commands go through `r_core_cmd_str(core, cstr)`, strings are passed with
+  the exported `malloc`/`free` and read as NUL-terminated UTF-8 from `memory`. Only
+  `wasi_snapshot_preview1` imports are needed. Released with every r2 version since 5.9.6 (except
+  6.2.4); plain `wasi.zip` builds since 2021; self-build fallback: `sys/wasi.sh`.
+- Browser: `@bjorn3/browser_wasi_shim` 0.4.2 (MIT/Apache-2.0) with the file as an in-memory
+  `File` in a `PreopenDirectory('/work', …)`, then `o /work/<name>`. Not used: `radareorg/r2web`
+  (single-maintainer terminal UI with heavy dependencies) and the `wasi-browser` build (CLI
+  oriented, needs extra `r2.*` imports). Rizin ships no WASM artifacts.
+- Results match native r2 6.2.6 (function counts, `pdfj`, `axtj`). `aaa` timings (Chromium /
+  Node / native): MIPS static 676 KB 2.1 / 2.4 / 2.7 s; busybox x86-64 2 MB 6.9 / 7.9 / 12.0 s;
+  python3 x86-64 8 MB 13.3 / 15.1 / 21.5 s. Module load and init ≈ 0.2 s. Wasm memory ≈ 25× the
+  file size (187 MiB for 8 MB). Analysis blocks its thread → run r2 in a Web Worker.
+- Raw blobs: `o /work/<name> <base>`, `e asm.arch=…`, `e asm.bits=…`, then `omp <mapid> r-x`
+  before `af`; without an executable map `af` silently finds nothing.
+- JSON output changes between r2 major versions (e.g. `pdfj` ops use `offset` in 4.x, `addr` in
+  6.x): pin the version and cover the fields we use with the contract test.
+- Use `e scr.color=0` and prefer the `j` commands; plain-text output may still contain ANSI codes.
 
 ## Chunks
 
