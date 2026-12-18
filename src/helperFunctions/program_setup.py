@@ -54,7 +54,8 @@ def setup_argparser(
     parser.add_argument(
         '-t', '--testing', default=False, action='store_true', help='shutdown system after one iteration'
     )
-    parser.add_argument('--no-radare', default=False, action='store_true', help="don't start radare server")
+    # deprecated: the radare server was removed; kept so existing start commands still work
+    parser.add_argument('--no-radare', default=False, action='store_true', help=argparse.SUPPRESS)
     return parser.parse_args(command_line_options[1:])
 
 

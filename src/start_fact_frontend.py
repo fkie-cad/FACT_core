@@ -34,9 +34,6 @@ except (ImportError, ModuleNotFoundError):
 
 
 from helperFunctions.fileSystem import get_config_dir, get_src_dir
-from helperFunctions.install import run_cmd_with_logging
-
-COMPOSE_YAML = f'{get_src_dir()}/install/radare/docker-compose.yml'
 
 
 class UwsgiServer:
@@ -67,8 +64,6 @@ class FactFrontend(FactBase):
     def __init__(self):
         super().__init__()
         self.server = None
-        if not self.args.no_radare:
-            run_cmd_with_logging(f'docker compose -f {COMPOSE_YAML} up -d')
 
     def main(self) -> None:
         with tempfile.NamedTemporaryFile() as fp:
@@ -83,8 +78,6 @@ class FactFrontend(FactBase):
         super().shutdown()
         if self.server:
             self.server.shutdown()
-        if not self.args.no_radare:
-            run_cmd_with_logging(f'docker compose -f {COMPOSE_YAML} down')
 
 
 if __name__ == '__main__':

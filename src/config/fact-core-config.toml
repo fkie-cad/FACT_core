@@ -217,10 +217,6 @@ ajax-stats-reload-time = 10000
 # Maximum number of elements (e.g. bars/slices) shown in charts on the statistics pages (hard-capped at 100)
 # max-elements-per-chart = 10
 
-# This is used in redirecting to the radare web service.
-# If you use our nginx config, this must be set to "https://localhost/radare".
-# Otherwise, it must be set to "http://localhost:8000".
-radare2-url = "http://localhost:8000"
 # Timeout (in seconds) for frontend-backend intercom request/response communication
 # communication-timeout = 60
 # PDF report docker image
