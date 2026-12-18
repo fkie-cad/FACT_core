@@ -10,12 +10,12 @@ COMPARE_RESULT = {
 }
 
 
-def throwing_function(binary):  # noqa: ARG001
+def throwing_function(binary):
     raise Exception('I take exception to everything')
 
 
 @pytest.fixture(autouse=True)
-def _autouse_intercom_backend_binding(intercom_backend_binding):  # noqa: ARG001
+def _autouse_intercom_backend_binding(intercom_backend_binding):
     pass
 
 
