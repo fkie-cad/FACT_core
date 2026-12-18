@@ -132,22 +132,7 @@ def _configure_nginx() -> None:
         )
 
 
-def _install_docker_images(radare: bool) -> None:
-    if radare:
-        logging.info('Initializing docker container for radare')
-
-        with OperateInDirectory('radare'):
-            docker_compose_process = subprocess.run(  # noqa: S602
-                'docker compose build',  # noqa: S607
-                shell=True,
-                stdout=PIPE,
-                stderr=STDOUT,
-                text=True,
-                check=False,
-            )
-            if docker_compose_process.returncode != 0:
-                raise InstallationError(f'Failed to initialize radare container:\n{docker_compose_process.stdout}')
-
+def _install_docker_images() -> None:
     # pull pdf report container
     logging.info('Pulling pdf report container')
     docker_process = subprocess.run(  # noqa: S602
@@ -230,7 +215,7 @@ def _init_hasura() -> None:
         run_cmd_with_logging('python3 init_hasura.py')
 
 
-def main(skip_docker: bool, radare: bool, nginx: bool, skip_hasura: bool) -> int:
+def main(skip_docker: bool, nginx: bool, skip_hasura: bool) -> int:
     if distro.id() != 'fedora':
         pkgs = read_package_list_from_file(INSTALL_DIR / 'apt-pkgs-frontend.txt')
         apt_install_packages(*pkgs)
@@ -254,7 +239,7 @@ def main(skip_docker: bool, radare: bool, nginx: bool, skip_hasura: bool) -> int
         _install_nginx()
 
     if not skip_docker:
-        _install_docker_images(radare)
+        _install_docker_images()
 
     if not skip_hasura:
         _init_hasura()

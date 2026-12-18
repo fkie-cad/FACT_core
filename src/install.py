@@ -70,8 +70,8 @@ def _setup_argparser() -> argparse.Namespace:
     install_options.add_argument(
         '-N', '--nginx', action='store_true', default=False, help='install and configure nginx'
     )
-    install_options.add_argument(
-        '-R', '--no_radare', action='store_true', default=False, help='do not install radare view container'
+    install_options.add_argument(  # deprecated: the radare view container was removed; kept so old calls still work
+        '-R', '--no_radare', action='store_true', default=False, help=argparse.SUPPRESS
     )
     install_options.add_argument(
         '-H', '--no-hasura', action='store_true', default=False, help='do not set up hasura for GraphQL'
@@ -197,7 +197,7 @@ def install_fact_components(args: argparse.Namespace, distribution: str, none_ch
     if args.db or none_chosen:
         db(distribution)
     if args.frontend or none_chosen:
-        frontend(skip_docker, not args.no_radare, args.nginx, args.no_hasura)
+        frontend(skip_docker, args.nginx, args.no_hasura)
     if args.backend or none_chosen:
         backend(skip_docker)
 
@@ -207,7 +207,7 @@ def install_docker_images(args: argparse.Namespace) -> None:
         backend_install_docker_images()
         backend_install_plugin_docker_images()
     if args.frontend_docker_images:
-        frontend_install_docker_images(not args.no_radare)
+        frontend_install_docker_images()
 
 
 if __name__ == '__main__':

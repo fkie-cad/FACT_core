@@ -156,7 +156,6 @@ def frontend_config(request, common_config) -> config.Frontend:
         'number_of_latest_firmwares_to_display': 10,
         'ajax_stats_reload_time': 10000,
         'max_elements_per_chart': 10,
-        'radare2_url': 'http://localhost:8000',
         'pdf_report_image': config.frontend.pdf_report_image,
         'communication_timeout': 60,
         'authentication': {
