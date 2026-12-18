@@ -112,10 +112,18 @@ class Frontend(Common):
 
     max_elements_per_chart: int = 10
 
-    radare2_url: str
+    #: Deprecated and ignored: the radare web service was removed.
+    radare2_url: str | None = None
     pdf_report_image: str
 
     hasura: Frontend.Hasura
+
+    @field_validator('radare2_url')
+    @classmethod
+    def _warn_radare2_url_deprecated(cls, value: str | None) -> str | None:
+        if value is not None:
+            logging.warning('The config option "frontend.radare2-url" is deprecated and ignored. Please remove it.')
+        return value
 
     class Hasura(BaseModel):
         model_config = ConfigDict(extra='forbid')

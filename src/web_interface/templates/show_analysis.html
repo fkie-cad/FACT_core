@@ -156,15 +156,6 @@
     {% include "show_analysis/comments.j2" %}
 
     <script>
-        function radare_view() {
-            let radare_form = document.createElement('form');
-            radare_form.action = '/radare-view/{{ firmware.uid }}';
-            radare_form.target = '_blank';
-            radare_form.method = 'GET';
-
-            document.body.append(radare_form);
-            radare_form.submit();
-        }
         function create_summary_view(focus=false){
             load_summary(uid, selected_analysis, document.getElementById('summaryOrderSwitch').checked);
             if (focus === true) {

@@ -50,7 +50,7 @@ decompiling.
 
 ## Status
 
-- [ ] 1 Remove legacy integration
+- [x] 1 Remove legacy integration
 - [ ] 2 r2 runtime
 - [ ] 3 Worker and client
 - [ ] 4 Viewer core

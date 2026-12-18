@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import http
 import json
 import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import sleep
 
-import requests
-from flask import Response, make_response, redirect, render_template, request
+from flask import Response, make_response, render_template, request
 from werkzeug.exceptions import BadRequestKeyError
 
 import config
@@ -122,26 +119,6 @@ class IORoutes(ComponentBase):
         response = make_response(binary)
         response.headers['Content-Disposition'] = f'attachment; filename={compare_id[:8]}.idb'
         return response
-
-    @roles_accepted(*PRIVILEGES['download'])
-    @AppRoute('/radare-view/<uid>', GET)
-    def show_radare(self, uid: str) -> Response | str:
-        object_exists = self.db.frontend.exists(uid)
-        if not object_exists:
-            return render_template('uid_not_found.html', uid=uid)
-        binary = self.intercom.get_file_contents(uid)
-        if binary is None:
-            return render_template('error.html', message='timeout')
-        try:
-            host = config.frontend.radare2_url
-            response = requests.post(f'{host}/v1/retrieve', data=binary, verify=False, timeout=10)  # noqa: S501
-            if response.status_code != http.HTTPStatus.OK:
-                raise TimeoutError(response.text)
-            target_link = f'{host}{response.json()["endpoint"]}m/'
-            sleep(1)
-            return redirect(target_link)
-        except (requests.exceptions.ConnectionError, TimeoutError, KeyError) as error:
-            return render_template('error.html', message=str(error))
 
     @roles_accepted(*PRIVILEGES['download'])
     @AppRoute('/pdf-download/<uid>', GET)

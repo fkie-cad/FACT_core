@@ -33,7 +33,6 @@
     <div class="btn-group mr-2 mb-2" aria-label="Analysis buttons">
         <button class="btn btn-secondary">Analysis</button>
 
-        {{ button_tooltip('View in radare', 'radare-button', None, 'terminal', onclick='radare_view()') }}
         {% if not firmware.files_included %}
             {{ button_tooltip('Show dependency graph', 'graph-button', '/dependency-graph/', 'project-diagram', danger=False, disabled=True) }}
         {% else %}
