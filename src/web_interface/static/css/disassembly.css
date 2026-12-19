@@ -1,0 +1,42 @@
+.dis-panel {
+    height: 70vh;
+    overflow: auto;
+}
+
+#dis-listing {
+    font-size: 0.85rem;
+    white-space: pre;
+}
+
+.dis-function {
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.dis-op .dis-addr {
+    display: inline-block;
+    width: 13em;
+    color: var(--secondary);
+}
+
+.dis-op .dis-bytes {
+    display: inline-block;
+    width: 18em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    color: var(--secondary);
+}
+
+.dis-flag {
+    margin-top: 0.5em;
+    font-weight: bold;
+}
+
+.dis-current {
+    background-color: rgba(255, 193, 7, 0.35);
+}
+
+.dis-function.active .text-muted {
+    color: inherit !important;
+}

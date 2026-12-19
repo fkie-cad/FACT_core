@@ -103,6 +103,8 @@ export class R2Core {
 
     open() {
         this.cmd("e scr.color=0");
+        // addresses as hex strings in JSON: JS numbers can't hold 64 bit values (use BigInt)
+        this.cmd("e cfg.json.num=hex");
         if (this.raw === null) {
             this.cmd(`o ${FILE_PATH}`);
         } else {

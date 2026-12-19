@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% set active_page = "Database" %}
+
+{% block head %}
+    <title>Disassembly: {{ file_name }}</title>
+    <script type="module">
+        import { initViewer } from "{{ url_for('static', filename='js/disassembly/viewer.js') }}";
+        initViewer({{ {'wasmUrl': wasm_url, 'fileUrl': file_url} | tojson }});
+    </script>
+{% endblock %}
+
+{% block styles %}
+    <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='css/disassembly.css') }}">
+{% endblock %}
+
+{% block body %}
+    <div class="header mb-3" style="word-wrap: break-word">
+        <h4>
+            Disassembly of {{ file_name }}
+            <br>
+            <span style="font-size: 15px">
+                <strong>UID:</strong> <a href="/analysis/{{ uid }}">{{ uid }}</a>
+            </span>
+        </h4>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center mb-2">
+        <div class="btn-group btn-group-sm mr-2" role="group" aria-label="navigation">
+            <button id="dis-back" class="btn btn-outline-secondary" title="back" disabled><i class="fas fa-arrow-left"></i></button>
+            <button id="dis-forward" class="btn btn-outline-secondary" title="forward" disabled><i class="fas fa-arrow-right"></i></button>
+            <button id="dis-previous" class="btn btn-outline-secondary" title="previous function" disabled><i class="fas fa-angle-double-up"></i></button>
+            <button id="dis-next" class="btn btn-outline-secondary" title="next function" disabled><i class="fas fa-angle-double-down"></i></button>
+        </div>
+        <form id="dis-goto" class="form-inline mr-2">
+            <input id="dis-goto-input" class="form-control form-control-sm" placeholder="address or name" aria-label="go to" disabled>
+        </form>
+        <div id="dis-analysis"></div>
+    </div>
+
+    <div id="dis-status" class="alert alert-info py-1 mb-2">Loading …</div>
+
+    <div class="row">
+        <div class="col-lg-3">
+            <div class="card">
+                <div class="card-header py-1">Functions <span id="dis-function-count" class="badge badge-secondary"></span></div>
+                <div id="dis-functions" class="list-group list-group-flush dis-panel"></div>
+            </div>
+        </div>
+        <div class="col-lg-9">
+            <div class="card">
+                <div id="dis-title" class="card-header py-1 text-monospace">&nbsp;</div>
+                <div id="dis-listing" class="card-body p-2 dis-panel text-monospace"></div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

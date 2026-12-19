@@ -1,0 +1,273 @@
+/* jshint esversion: 11, module: true, browser: true, devel: true */
+// Disassembly viewer page (templates/disassembly.html). Text from r2 (e.g. names from the binary) is only ever
+// inserted with textContent.
+import { R2Client } from "./r2_client.js";
+import {
+    formatAddress,
+    getNeighbourFunction,
+    getTarget,
+    parseLocation,
+    sortFunctions,
+    toAddress,
+} from "./listing.js";
+
+// instructions shown for addresses outside of functions
+const LINEAR_OPS = 100;
+const STAGES = {
+    "download-r2": "Downloading radare2",
+    "compile-r2": "Preparing radare2",
+    "download-file": "Downloading the file",
+    open: "Opening the file",
+    analysis: "Analysing",
+};
+const LEVELS = {
+    default: "Analyse",
+    refs: "Analyse references (aar)",
+    full: "Full analysis (aaa)",
+    preludes: "Search function preludes (aap)",
+};
+
+const byId = (id) => document.getElementById(id);
+
+function element(tag, className = "", text = "") {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+}
+
+class DisassemblyViewer {
+    constructor(wasmUrl, fileUrl) {
+        this.wasmUrl = wasmUrl;
+        this.fileUrl = fileUrl;
+        this.r2 = new R2Client((progress) => this.showProgress(progress));
+        this.functions = [];
+        this.current = null; // {address, functionAddress}
+        this.renderCount = 0;
+    }
+
+    async start(location) {
+        try {
+            const { info } = await this.r2.open({ wasmUrl: this.wasmUrl, fileUrl: this.fileUrl });
+            await this.analyse("default");
+            if (!info?.bin?.arch) {
+                this.setStatus("radare2 could not detect the file format", "warning");
+            }
+            this.bindControls();
+            const start = await this.getStartLocation();
+            try {
+                await this.goTo(location ?? start, "replace");
+            } catch (error) {
+                await this.goTo(start, "replace");
+                this.setStatus(error.message, "warning");
+            }
+        } catch (error) {
+            this.setStatus(`Error: ${error.message}`, "danger");
+        }
+    }
+
+    bindControls() {
+        byId("dis-back").onclick = () => history.back();
+        byId("dis-forward").onclick = () => history.forward();
+        byId("dis-previous").onclick = () => this.goToNeighbour(-1);
+        byId("dis-next").onclick = () => this.goToNeighbour(1);
+        byId("dis-goto").onsubmit = (event) => {
+            event.preventDefault();
+            this.goTo(byId("dis-goto-input").value).catch((error) => this.setStatus(error.message, "warning"));
+        };
+        window.onpopstate = (event) => this.show(toAddress(event.state?.address ?? this.current.address));
+        for (const id of ["dis-back", "dis-forward", "dis-previous", "dis-next", "dis-goto-input"]) {
+            byId(id).disabled = false;
+        }
+    }
+
+    showProgress({ stage, loaded, total, command, step, steps }) {
+        let text = STAGES[stage] ?? stage;
+        if (stage === "analysis") {
+            text += ` (${step}/${steps}: ${command})`;
+        } else if (loaded !== undefined) {
+            const megabytes = (loaded / 1024 / 1024).toFixed(1);
+            text += total ? ` (${Math.round((loaded / total) * 100)} %)` : ` (${megabytes} MB)`;
+        }
+        this.setStatus(`${text} …`, "info");
+    }
+
+    setStatus(text, level = null) {
+        const status = byId("dis-status");
+        status.textContent = text;
+        status.className = level ? `alert alert-${level} py-1 mb-2` : "d-none";
+    }
+
+    async analyse(level) {
+        const buttons = byId("dis-analysis");
+        buttons.querySelectorAll("button").forEach((button) => (button.disabled = true));
+        const pending = await this.r2.analyse(level);
+        this.setStatus(null);
+        this.functions = sortFunctions((await this.r2.cmdj("aflj")) ?? []);
+        this.renderFunctions();
+        buttons.replaceChildren(
+            ...pending.map((pendingLevel) => {
+                const button = element("button", "btn btn-outline-secondary btn-sm ml-1", LEVELS[pendingLevel]);
+                button.onclick = () => this.reanalyse(pendingLevel);
+                return button;
+            }),
+        );
+    }
+
+    async reanalyse(level) {
+        try {
+            await this.analyse(level);
+            await this.show(this.current.address);
+        } catch (error) {
+            this.setStatus(`Error: ${error.message}`, "danger");
+        }
+    }
+
+    async getStartLocation() {
+        const main = this.functions.find((fcn) => fcn.name === "main");
+        if (main) {
+            return formatAddress(toAddress(main.addr));
+        }
+        const entries = (await this.r2.cmdj("iej")) ?? [];
+        const start = entries[0]?.vaddr ?? this.functions[0]?.addr ?? 0;
+        return formatAddress(toAddress(start));
+    }
+
+    // `location`: address or name (see parseLocation); `mode`: how to record it in the browser history
+    async goTo(location, mode = "push") {
+        const address = await this.resolve(location);
+        this.setStatus(null);
+        const url = new URL(window.location);
+        url.searchParams.set("addr", formatAddress(address));
+        const state = { address: address.toString() };
+        if (mode === "push") {
+            history.pushState(state, "", url);
+        } else {
+            history.replaceState(state, "", url);
+        }
+        await this.show(address);
+    }
+
+    async resolve(location) {
+        const { address, name } = parseLocation(location);
+        if (address !== undefined) {
+            return address;
+        }
+        const fcn = this.functions.find((candidate) => candidate.name === name);
+        if (fcn) {
+            return toAddress(fcn.addr);
+        }
+        const value = toAddress((await this.r2.cmd(`?v ${name}`)).trim() || 0);
+        if (value === 0n) {
+            throw new Error(`unknown name: ${name}`);
+        }
+        return value;
+    }
+
+    goToNeighbour(direction) {
+        const reference = this.current.functionAddress ?? this.current.address;
+        const fcn = getNeighbourFunction(this.functions, reference, direction);
+        if (fcn) {
+            this.goTo(formatAddress(toAddress(fcn.addr)));
+        }
+    }
+
+    async show(address) {
+        const renderId = ++this.renderCount;
+        const hex = formatAddress(address);
+        const fcn = ((await this.r2.cmdj(`afij @ ${hex}`)) ?? [])[0];
+        const ops = await this.loadOps(fcn, hex);
+        if (renderId !== this.renderCount) {
+            return; // the user navigated elsewhere in the meantime
+        }
+        this.current = { address, functionAddress: fcn ? toAddress(fcn.addr) : null };
+        byId("dis-title").textContent = fcn ? `${fcn.name} (${formatAddress(toAddress(fcn.addr))})` : hex;
+        byId("dis-goto-input").value = hex;
+        this.renderListing(ops, address);
+        this.highlightFunction();
+    }
+
+    async loadOps(fcn, hex) {
+        if (fcn) {
+            return (await this.r2.cmdj(`pdfj @ ${formatAddress(toAddress(fcn.addr))}`))?.ops ?? [];
+        }
+        return (await this.r2.cmdj(`pdj ${LINEAR_OPS} @ ${hex}`)) ?? [];
+    }
+
+    // a link that navigates to `address` inside the viewer
+    link(className, address, ...children) {
+        const anchor = element("a", className);
+        anchor.href = `?addr=${formatAddress(address)}`;
+        anchor.title = `go to ${formatAddress(address)}`;
+        anchor.append(...children);
+        anchor.onclick = (event) => {
+            event.preventDefault();
+            this.goTo(formatAddress(address));
+        };
+        return anchor;
+    }
+
+    renderListing(ops, address) {
+        const listing = byId("dis-listing");
+        const rows = [];
+        let targetRow = null;
+        for (const op of ops) {
+            const opAddress = toAddress(op.addr);
+            for (const flag of op.flags ?? []) {
+                rows.push(element("div", "dis-flag", `${flag}:`));
+            }
+            const row = element("div", "dis-op");
+            row.append(
+                element("span", "dis-addr", formatAddress(opAddress)),
+                element("span", "dis-bytes", op.bytes ?? ""),
+            );
+            const target = getTarget(op);
+            const text = op.disasm ?? "invalid";
+            row.append(target === null ? element("span", "dis-disasm", text) : this.link("dis-disasm", target, text));
+            if (opAddress === address) {
+                row.classList.add("dis-current");
+                targetRow = row;
+            }
+            rows.push(row);
+        }
+        if (rows.length === 0) {
+            rows.push(element("div", "text-muted", "no instructions at this address"));
+        }
+        listing.replaceChildren(...rows);
+        (targetRow ?? listing.firstChild).scrollIntoView({ block: targetRow ? "center" : "start" });
+    }
+
+    renderFunctions() {
+        const list = byId("dis-functions");
+        list.replaceChildren(
+            ...this.functions.map((fcn) => {
+                const address = toAddress(fcn.addr);
+                const item = this.link(
+                    "list-group-item list-group-item-action py-1 px-2 dis-function",
+                    address,
+                    element("span", "", fcn.name),
+                    element("small", "text-muted ml-2", formatAddress(address)),
+                );
+                item.dataset.address = address.toString();
+                return item;
+            }),
+        );
+        byId("dis-function-count").textContent = `${this.functions.length}`;
+    }
+
+    highlightFunction() {
+        const active = this.current.functionAddress?.toString();
+        for (const item of byId("dis-functions").children) {
+            const isActive = item.dataset.address === active;
+            item.classList.toggle("active", isActive);
+            if (isActive) {
+                item.scrollIntoView({ block: "nearest" });
+            }
+        }
+    }
+}
+
+export function initViewer({ wasmUrl, fileUrl }) {
+    const location = new URLSearchParams(window.location.search).get("addr");
+    new DisassemblyViewer(wasmUrl, fileUrl).start(location);
+}
