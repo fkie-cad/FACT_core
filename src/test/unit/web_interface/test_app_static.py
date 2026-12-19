@@ -30,3 +30,15 @@ def test_static_web_files_are_found(web_frontend, test_client, template, static_
         url = url_for('static', filename=static_file)
         rv = test_client.get(url, follow_redirects=True)
         assert rv.status == '200 OK', f'static file {static_file} from {template} not found!'
+
+
+@pytest.mark.parametrize(
+    ('static_file', 'max_age'),
+    [
+        ('r2/6.2.6/radare2.wasm', 365 * 24 * 60 * 60),
+        ('js/upload.js', None),
+    ],
+)
+def test_static_cache_max_age(web_frontend, static_file, max_age):
+    with web_frontend.app.app_context():
+        assert web_frontend.app.get_send_file_max_age(static_file) == max_age

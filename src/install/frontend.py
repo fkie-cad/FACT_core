@@ -40,6 +40,12 @@ BUN_SHA256 = {
     'x86_64': '3e730528d89775f03f87f05c06787c4df4099d0a37f3f252e7b829cb23816e18',
     'aarch64': 'efa9813da5ed72423bf847f916e8d2c47c0d776add972354026a75e10da9aa21',
 }
+# radare2 WebAssembly build (wasi-api) for the in-browser disassembly viewer. The JSON output of r2 changes between
+# versions: when updating, run the contract test (test_radare2_wasm.py) and adjust the JS client if necessary.
+R2_WASM_VERSION = '6.2.6'
+R2_WASM_SHA256 = '03b28b9dd8ee157d9bc841d238ae71d31b2f4502ddaa5c7d8d6f35af8906b05f'
+# the version is part of the path so that browsers can cache the file indefinitely
+R2_WASM_PATH = STATIC_WEB_DIR / 'r2' / R2_WASM_VERSION / 'radare2.wasm'
 
 
 def execute_commands_and_raise_on_return_code(commands: list[str], error: str | None = None) -> None:
@@ -161,24 +167,32 @@ def _copy_mime_icons() -> None:
         run_cmd_with_logging(f'cp -rL {ICON_THEME_INSTALL_PATH / source} {MIME_ICON_DIR / target}')
 
 
-def extract_bun_bin(version: str, expected_sha256: str, asset: str) -> None:
-    url = f'https://github.com/oven-sh/bun/releases/download/bun-v{version}/{asset}.zip'
-
-    BUN_INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+def _extract_file_from_zip(url: str, expected_sha256: str, file_name: str, target: Path) -> None:
+    """
+    Download the zip archive from `url`, verify its checksum and extract the file named `file_name` to `target`.
+    The file is written to a temporary file first so that `target` is never left incomplete.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as tmp:
-        zip_path = Path(tmp) / 'bun.zip'
+        zip_path = Path(tmp) / 'download.zip'
         urllib.request.urlretrieve(url, zip_path)  # noqa: S310
 
         sha256 = hashlib.sha256(zip_path.read_bytes()).hexdigest()
         if sha256.lower() != expected_sha256.lower():
-            raise InstallationError('Bun SHA256 checksum mismatch')
+            raise InstallationError(f'SHA256 checksum mismatch for {url}')
 
         with zipfile.ZipFile(zip_path) as archive:
-            file = next(name for name in archive.namelist() if Path(name).name == 'bun')
-            with archive.open(file) as source, BUN_BINARY.open('wb') as target:
-                shutil.copyfileobj(source, target)
+            file = next(name for name in archive.namelist() if Path(name).name == file_name)
+            tmp_target = target.with_name(f'{target.name}.part')
+            with archive.open(file) as source, tmp_target.open('wb') as output:
+                shutil.copyfileobj(source, output)
+            tmp_target.replace(target)
 
+
+def extract_bun_bin(version: str, expected_sha256: str, asset: str) -> None:
+    url = f'https://github.com/oven-sh/bun/releases/download/bun-v{version}/{asset}.zip'
+    _extract_file_from_zip(url, expected_sha256, 'bun', BUN_BINARY)
     BUN_BINARY.chmod(0o755)
 
 
@@ -209,6 +223,21 @@ def _install_bun() -> None:
     )
 
 
+def _install_radare2_wasm() -> None:
+    if R2_WASM_PATH.is_file():
+        return
+    logging.info(f'Installing radare2 {R2_WASM_VERSION} (WebAssembly)')
+    url = (
+        f'https://github.com/radareorg/radare2/releases/download/{R2_WASM_VERSION}/'
+        f'radare2-{R2_WASM_VERSION}-wasi-api.zip'
+    )
+    _extract_file_from_zip(url, R2_WASM_SHA256, 'radare2.wasm', R2_WASM_PATH)
+    # remove other (outdated) versions
+    for path in R2_WASM_PATH.parent.parent.iterdir():
+        if path.is_dir() and path != R2_WASM_PATH.parent:
+            shutil.rmtree(path)
+
+
 def _init_hasura() -> None:
     with OperateInDirectory(INSTALL_DIR.parent / 'storage' / 'graphql' / 'hasura'):
         run_cmd_with_logging('docker compose up -d', env=get_env())
@@ -231,6 +260,7 @@ def main(skip_docker: bool, nginx: bool, skip_hasura: bool) -> int:
     install_pip_packages(PIP_DEPENDENCIES)
 
     _install_bun()
+    _install_radare2_wasm()
 
     # create user database
     _create_directory_for_authentication()
