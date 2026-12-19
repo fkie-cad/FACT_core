@@ -19,6 +19,7 @@ docs/.buildinfo/
 src/bin
 src/web_interface/static/node_modules
 src/web_interface/static/file_icons
+src/web_interface/static/r2
 FACT_export
 
 # pytest

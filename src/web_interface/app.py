@@ -1,9 +1,16 @@
+import mimetypes
 import os
 
 from flask import Flask
 from flask_security import uia_username_mapper
 
 import config
+
+# browsers need this type for `WebAssembly.instantiateStreaming()`: don't depend on the system's mime.types
+mimetypes.add_type('application/wasm', '.wasm')
+# static files with the version in their path never change
+VERSIONED_STATIC_DIRS = ('r2/',)
+ONE_YEAR = 365 * 24 * 60 * 60
 
 
 class ExtendedAutoEscapeFlask(Flask):
@@ -18,6 +25,11 @@ class ExtendedAutoEscapeFlask(Flask):
         if filename and filename.endswith(self.AUTOESCAPE_EXTENSIONS):
             return True
         return super().select_jinja_autoescape(filename)
+
+    def get_send_file_max_age(self, filename: str | None) -> int | None:
+        if filename and filename.startswith(VERSIONED_STATIC_DIRS):
+            return ONE_YEAR
+        return super().get_send_file_max_age(filename)
 
 
 def create_app() -> Flask:
