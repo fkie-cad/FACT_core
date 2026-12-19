@@ -105,7 +105,7 @@ test(
         expect(pendingLevels).toEqual(["default"]);
         expect(await r2.analyse("default")).toEqual(["preludes", "full"]);
         const functions = await r2.cmdj("aflj");
-        expect(functions.map((fcn) => fcn.addr).sort()).toEqual([0x1000, 0x100f]);
+        expect(functions.map((fcn) => fcn.addr).sort()).toEqual(["0x1000", "0x100f"]);
         expect(await r2.analyse("preludes")).toEqual(["full"]);
     },
     TIMEOUT,

@@ -28,6 +28,14 @@ RAW_BLOB = bytes.fromhex('554889e5e806000000905dc3909090554889e55dc3')
 RAW_BASE = 0x1000
 RAW_CALL_ADDR = 0x1004
 RAW_CALL_TARGET = 0x100F
+HIGH_BASE = 0xFFFFFFFF81000000  # not representable as JS number
+
+
+def num(value: str) -> int:
+    """With `cfg.json.num=hex` (set by r2_core.js), addresses are hex strings: JS numbers can't hold 64 bit values."""
+    assert isinstance(value, str), f'{value!r} is not a hex string'
+    assert value.startswith('0x'), f'{value!r} is not a hex string'
+    return int(value, 16)
 
 
 class R2Wasm:
@@ -44,6 +52,7 @@ class R2Wasm:
         self.exports['_initialize'](self.store)
         self.core = self.exports['r_core_new'](self.store)
         self.cmd('e scr.color=0')
+        self.cmd('e cfg.json.num=hex')
 
     def cmd(self, command: str) -> str:
         memory = self.exports['memory']
@@ -80,12 +89,12 @@ def test_file_info(r2):
     r2.cmd('o /work/test_executable')
     info = r2.cmdj('ij')
     assert info['bin']['arch'] == 'x86'
-    assert info['bin']['bits'] == 64
-    assert info['bin']['baddr'] == 0
+    assert info['bin']['bits'] == 64  # some small numbers stay numbers
+    assert num(info['bin']['baddr']) == 0
     assert info['core']['format'] == 'elf64'
 
     entries = r2.cmdj('iej')
-    assert any(entry['type'] == 'program' and entry['vaddr'] == 0x540 for entry in entries)
+    assert any(entry['type'] == 'program' and num(entry['vaddr']) == 0x540 for entry in entries)
 
 
 def test_functions_disassembly_and_xrefs(r2):
@@ -96,18 +105,21 @@ def test_functions_disassembly_and_xrefs(r2):
     main = functions['main']
     printf = functions['sym.imp.printf']
     assert {'addr', 'name', 'size', 'nbbs', 'signature'} <= main.keys()
-    assert main['addr'] == 0x64A
+    assert num(main['addr']) == 0x64A
 
     disassembly = r2.cmdj(f'pdfj @ {main["addr"]}')
     assert {'name', 'addr', 'size', 'ops'} <= disassembly.keys()
     assert disassembly['name'] == 'main'
     ops = disassembly['ops']
     assert all({'addr', 'size', 'bytes', 'disasm', 'type'} <= op.keys() for op in ops)
+    assert 'main' in ops[0]['flags']
 
     call = next(op for op in ops if op['type'] == 'call')
     assert call['jump'] == printf['addr']
     assert call['disasm'] == 'call sym.imp.printf'
     assert {'addr': printf['addr'], 'type': 'CALL'}.items() <= call['refs'][0].items()
+    # the function containing an address
+    assert {'name': 'main', 'addr': main['addr']}.items() <= r2.cmdj(f'afij @ {call["addr"]}')[0].items()
 
     string_ref = next(op for op in ops if op['type'] == 'lea')
     assert string_ref['refs'][0]['type'] == 'DATA'
@@ -122,9 +134,9 @@ def test_functions_disassembly_and_xrefs(r2):
 def test_strings(r2):
     r2.cmd('o /work/test_executable')
     strings = r2.cmdj('izj')
-    assert {'vaddr': 0x6F4, 'string': 'test', 'section': '.rodata', 'type': 'ascii', 'length': 4}.items() <= strings[
-        0
-    ].items()
+    assert {'string': 'test', 'section': '.rodata', 'type': 'ascii'}.items() <= strings[0].items()
+    assert num(strings[0]['vaddr']) == 0x6F4
+    assert num(strings[0]['length']) == 4
 
 
 def test_raw_blob(r2):
@@ -134,14 +146,32 @@ def test_raw_blob(r2):
 
     maps = r2.cmdj('omj')
     assert len(maps) == 1
-    assert {'from': RAW_BASE, 'to': RAW_BASE + len(RAW_BLOB) - 1, 'perm': 'rw-'}.items() <= maps[0].items()
+    assert maps[0]['perm'] == 'rw-'
+    assert (num(maps[0]['from']), num(maps[0]['to'])) == (RAW_BASE, RAW_BASE + len(RAW_BLOB) - 1)
 
     r2.cmd(f'af @ {RAW_BASE:#x}')
     assert r2.cmdj('aflj') == [], 'without an executable map, af should find nothing'
 
     r2.cmd(f'omp {maps[0]["map"]} r-x')
     r2.cmd(f'af @ {RAW_BASE:#x}; aac; aar')
-    assert sorted(function['addr'] for function in r2.cmdj('aflj')) == [RAW_BASE, RAW_CALL_TARGET]
+    assert sorted(num(function['addr']) for function in r2.cmdj('aflj')) == [RAW_BASE, RAW_CALL_TARGET]
 
     xrefs = r2.cmdj(f'axtj @ {RAW_CALL_TARGET:#x}')
-    assert {'from': RAW_CALL_ADDR, 'type': 'CALL', 'fcn_addr': RAW_BASE}.items() <= xrefs[0].items()
+    assert xrefs[0]['type'] == 'CALL'
+    assert (num(xrefs[0]['from']), num(xrefs[0]['fcn_addr'])) == (RAW_CALL_ADDR, RAW_BASE)
+
+
+def test_64_bit_addresses(r2):
+    r2.cmd(f'o /work/blob.bin {HIGH_BASE:#x}')
+    r2.cmd('e asm.arch=x86')
+    r2.cmd('e asm.bits=64')
+    r2.cmd(f'omp {r2.cmdj("omj")[0]["map"]} r-x')
+    r2.cmd(f'af @ {HIGH_BASE:#x}')
+
+    disassembly = r2.cmdj(f'pdfj @ {HIGH_BASE:#x}')
+    assert num(disassembly['addr']) == HIGH_BASE
+    call = next(op for op in disassembly['ops'] if op['type'] == 'call')
+    assert num(call['jump']) == HIGH_BASE + RAW_CALL_TARGET - RAW_BASE
+    # not in a function: linear disassembly
+    assert num(r2.cmdj(f'pdj 1 @ {HIGH_BASE + RAW_CALL_TARGET - RAW_BASE:#x}')[0]['addr']) > HIGH_BASE
+    assert r2.cmdj(f'afij @ {HIGH_BASE + len(RAW_BLOB):#x}') == []

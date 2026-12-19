@@ -1,4 +1,4 @@
-"""Runs the JavaScript tests of the radare2 worker and client (js/r2_client.test.js) with bun."""
+"""Runs the JavaScript tests of the disassembly viewer (js/*.test.js) with bun."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def test_r2_client(tmp_path):
     (tmp_path / 'blob.bin').write_bytes(RAW_BLOB)
 
     process = subprocess.run(  # noqa: S603 (fixed arguments, bun from the installation)
-        [_find_bun(), 'test', './r2_client.test.js'],
+        [_find_bun(), 'test'],
         cwd=JS_TEST_DIR,
         env={'R2_WASM_PATH': str(R2_WASM_PATH), 'R2_TEST_DIR': str(tmp_path), 'NO_COLOR': '1'},
         capture_output=True,
