@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Iterable
+from typing import TYPE_CHECKING
 
 import pytest
 from flask import url_for
 
 from helperFunctions.fileSystem import get_src_dir, get_template_dir
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 URL_FOR_REGEX = re.compile(r'url_for\([\'"]\.?static[\'"], filename ?= ?[\'"]([^\'"]+)[\'"]\)')
 SRC_DIR = Path(get_src_dir())
