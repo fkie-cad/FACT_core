@@ -61,6 +61,15 @@ decompiling.
   `install/frontend.py`), served with a one-year max-age; nginx gzips `application/wasm`. The contract
   test (`test/integration/web_interface/test_radare2_wasm.py`) uses the Python `wasmtime` package and
   documents the commands and fields the client may rely on.
+- Worker and client (chunk 3): `static/js/disassembly/` with `r2_core.js` (r2 on one file, analysis
+  levels `default`/`refs`/`full`/`preludes`, `pendingLevels()` for the buttons), `r2_worker.js` (module
+  worker, one request at a time, download progress) and `r2_client.js` (Promise API, usage in its
+  header). Files are opened as `/work/file`: no file names in r2 commands; raw blob options are
+  validated. `/download/<uid>` errors now have error status codes; redirects (expired session) count as
+  failures. The shim logs debug output unless `{debug: false}` is passed.
+- JS tests: `bun test` (`test/integration/web_interface/js/`) run by `test_r2_client.py`, with the files
+  served by `Bun.serve`. In bun 1.4, `expect(promise).rejects` hangs on promises settled by worker
+  messages: use the `rejectsWith` helper.
 
 ## Chunks
 
@@ -85,7 +94,7 @@ decompiling.
 
 - [x] 1 Remove legacy integration
 - [x] 2 r2 runtime
-- [ ] 3 Worker and client
+- [x] 3 Worker and client
 - [ ] 4 Viewer core
 - [ ] 5 Viewer references
 - [ ] 6 Entry points
