@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from http import HTTPStatus
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -64,25 +65,29 @@ class IORoutes(ComponentBase):
 
     @roles_accepted(*PRIVILEGES['download'])
     @AppRoute('/download/<uid>', GET)
-    def download_binary(self, uid: str) -> str | Response:
+    def download_binary(self, uid: str) -> tuple[str, int] | Response:
         return self._prepare_file_download(uid)
 
     @roles_accepted(*PRIVILEGES['download'])
     @AppRoute('/tar-download/<uid>', GET)
-    def download_tar(self, uid: str) -> str | Response:
+    def download_tar(self, uid: str) -> tuple[str, int] | Response:
         return self._prepare_file_download(uid, packed=True)
 
     @roles_accepted(*PRIVILEGES['download'])
     @AppRoute('/recursive-tar-download/<uid>', GET)
-    def download_recursive_tar(self, uid: str) -> str | Response:
+    def download_recursive_tar(self, uid: str) -> tuple[str, int] | Response:
         return self._prepare_file_download(uid, packed=True, recursive=True)
 
-    def _prepare_file_download(self, uid: str, packed: bool = False, recursive: bool = False) -> str | Response:
+    def _prepare_file_download(
+        self, uid: str, packed: bool = False, recursive: bool = False
+    ) -> tuple[str, int] | Response:
+        # error pages need an error status: the disassembly viewer fetches files from here
         with get_shared_session(self.db.frontend) as frontend_db:
             if not (frontend_db.exists(uid)):
-                return render_template('uid_not_found.html', uid=uid)
+                return render_template('uid_not_found.html', uid=uid), HTTPStatus.NOT_FOUND
             if packed and recursive and not frontend_db.is_firmware(uid):
-                return render_template('error.html', message='Recursive tar download is only available for firmware')
+                message = 'Recursive tar download is only available for firmware'
+                return render_template('error.html', message=message), HTTPStatus.BAD_REQUEST
             file_name = frontend_db.get_file_name(uid)
 
         if packed:
@@ -94,9 +99,9 @@ class IORoutes(ComponentBase):
         else:
             contents = self.intercom.get_file_contents(uid)
         if contents is None:
-            return render_template('error.html', message='timeout')
+            return render_template('error.html', message='timeout'), HTTPStatus.GATEWAY_TIMEOUT
         if contents == b'':
-            return render_template('error.html', message='file not found')
+            return render_template('error.html', message='file not found'), HTTPStatus.NOT_FOUND
 
         response = make_response(contents)
         response.headers['Content-Disposition'] = f'attachment; filename={file_name}'
