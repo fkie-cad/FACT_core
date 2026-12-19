@@ -1,3 +1,5 @@
+from http import HTTPStatus
+
 import pytest
 
 from test.common_helper import TEST_FW, TEST_TEXT_FILE, CommonDatabaseMock
@@ -5,11 +7,13 @@ from test.common_helper import TEST_FW, TEST_TEXT_FILE, CommonDatabaseMock
 
 def test_app_download_raw_invalid(test_client):
     rv = test_client.get('/download/invalid_uid')
+    assert rv.status_code == HTTPStatus.NOT_FOUND
     assert b'File not found in database: invalid_uid' in rv.data
 
 
 def test_app_download_raw_error(test_client):
     rv = test_client.get('/download/error')
+    assert rv.status_code == HTTPStatus.NOT_FOUND
     assert b'<strong>Error!</strong>  file not found' in rv.data
 
 
@@ -63,4 +67,5 @@ def test_app_recursive_tar_download(test_client):
 @pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
 def test_app_recursive_tar_download_not_firmware(test_client):
     rv = test_client.get(f'/recursive-tar-download/{TEST_TEXT_FILE.uid}')
+    assert rv.status_code == HTTPStatus.BAD_REQUEST
     assert b'only available for firmware' in rv.data
