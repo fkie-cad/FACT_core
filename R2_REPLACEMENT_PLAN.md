@@ -55,6 +55,12 @@ decompiling.
 - JSON output changes between r2 major versions (e.g. `pdfj` ops use `offset` in 4.x, `addr` in
   6.x): pin the version and cover the fields we use with the contract test.
 - Use `e scr.color=0` and prefer the `j` commands; plain-text output may still contain ANSI codes.
+- `omj` names the map id `map` (needed for `omp`). Analysis state survives `o-*`: use a fresh core
+  (or wasm instance) per file.
+- Runtime (chunk 2): installed to `static/r2/<version>/radare2.wasm` (constants `R2_WASM_*` in
+  `install/frontend.py`), served with a one-year max-age; nginx gzips `application/wasm`. The contract
+  test (`test/integration/web_interface/test_radare2_wasm.py`) uses the Python `wasmtime` package and
+  documents the commands and fields the client may rely on.
 
 ## Chunks
 
@@ -78,7 +84,7 @@ decompiling.
 ## Status
 
 - [x] 1 Remove legacy integration
-- [ ] 2 r2 runtime
+- [x] 2 r2 runtime
 - [ ] 3 Worker and client
 - [ ] 4 Viewer core
 - [ ] 5 Viewer references
