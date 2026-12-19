@@ -14,13 +14,13 @@ class ExtendedAutoEscapeFlask(Flask):
         '.jinja2',
     )
 
-    def select_jinja_autoescape(self, filename):
+    def select_jinja_autoescape(self, filename: str) -> bool:
         if filename and filename.endswith(self.AUTOESCAPE_EXTENSIONS):
             return True
         return super().select_jinja_autoescape(filename)
 
 
-def create_app():
+def create_app() -> Flask:
     app = ExtendedAutoEscapeFlask(__name__)
     app.config.from_object(__name__)
     app.config['SECRET_KEY'] = os.urandom(24)
@@ -28,7 +28,7 @@ def create_app():
     return app
 
 
-def _add_config_to_app(app):
+def _add_config_to_app(app: Flask) -> None:
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['SECURITY_PASSWORD_SALT'] = config.frontend.authentication.password_salt.encode()
     app.config['SQLALCHEMY_DATABASE_URI'] = config.frontend.authentication.user_database
