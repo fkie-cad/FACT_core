@@ -102,9 +102,21 @@ decompiling.
 5. Viewer references: xrefs-to panel, strings tab, filter.
 6. Entry points: "Disassembly" button on the analysis page; structured cwe_checker addresses with
    "view at" links.
+6b. More entry points, view only: "view at" links for the call sites of `input_vectors` (hex addresses
+   from r2's `axtj`; check that the base address of its older r2 matches the viewer's for PIE files)
+   and for the entry point and exported functions of `elf_analysis` (imports usually have address 0:
+   no link). Not `ipc_analyzer`: it and `input_vectors` overlap and need rethinking anyway.
+6c. TODO (after `r2-replacement` is merged, as a PR onto master, to keep this one smaller): file offsets
+   as entry points. The viewer gets `?offset=…`, converted with r2's `?P <offset>` (works in the wasm
+   build); links for `crypto_hints` (constants such as S-boxes; the references panel then shows the
+   functions using them) and `software_components` (code around version strings). Not `strings`,
+   `binwalk`, `crypto_material`: they point at data.
 7. Raw blobs: mapping form pre-filled from `cpu_architecture`, executable mapping, defaults above.
-8. Docs (INSTALL.md, about/changelog, wiki), delete this file, open the final PR. Afterwards archive
-   `fact_radare_viewer` and `docker-radare-web-gui`.
+8. Docs (INSTALL.md, about/changelog, wiki), delete this file, open the final PR. Before deleting
+   it, move the open TODOs (6c) to a GitHub issue. Remove the leftover `docker pull
+   fkiecad/radare-web-gui` from `input_vectors/install.py` (its image is built from `radare/radare2`),
+   or the installer fails once the image is gone. Afterwards archive `fact_radare_viewer` and
+   `docker-radare-web-gui`.
 
 ## Status
 
@@ -114,5 +126,7 @@ decompiling.
 - [x] 4 Viewer core
 - [x] 5 Viewer references
 - [x] 6 Entry points
+- [ ] 6b More entry points (input_vectors, elf_analysis)
+- [ ] 6c File offsets: TODO after the merge, onto master
 - [ ] 7 Raw blobs
 - [ ] 8 Docs and final PR
