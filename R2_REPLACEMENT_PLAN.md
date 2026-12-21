@@ -76,6 +76,10 @@ decompiling.
   numbers, use `BigInt`); some small numbers (e.g. `bits`) stay numbers. Navigation uses the browser
   history (`?addr=` is updated). `addr` and the go-to field take addresses or names; names are limited to
   `[a-z0-9_.$]` as they end up in r2 commands. Text from r2 is only inserted with `textContent`.
+- Viewer references (chunk 5): tabs for functions and strings (`izj`) with a shared filter (at most 500
+  entries shown); references panel (`axtj`) below the listing: callers of the current function, or of the
+  address outside functions; a click on an instruction address or a string shows the references to it.
+  Panels scroll with `scrollTo()` in `viewer.js`: `scrollIntoView` also scrolls the page.
 
 ## Chunks
 
@@ -102,7 +106,7 @@ decompiling.
 - [x] 2 r2 runtime
 - [x] 3 Worker and client
 - [x] 4 Viewer core
-- [ ] 5 Viewer references
+- [x] 5 Viewer references
 - [ ] 6 Entry points
 - [ ] 7 Raw blobs
 - [ ] 8 Docs and final PR
