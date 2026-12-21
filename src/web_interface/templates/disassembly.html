@@ -15,7 +15,7 @@
 {% endblock %}
 
 {% block body %}
-    <div class="header mb-3" style="word-wrap: break-word">
+    <div class="header mt-4 mb-3" style="word-wrap: break-word">
         <h4>
             Disassembly of {{ file_name }}
             <br>
@@ -23,14 +23,21 @@
                 <strong>UID:</strong> <a href="/analysis/{{ uid }}">{{ uid }}</a>
             </span>
         </h4>
+        <small class="text-muted">
+            powered by <a href="https://rada.re" target="_blank" rel="noopener noreferrer">radare2</a> {{ r2_version }},
+            running in your browser
+        </small>
     </div>
 
     <div class="d-flex flex-wrap align-items-center mb-2">
-        <div class="btn-group btn-group-sm mr-2" role="group" aria-label="navigation">
-            <button id="dis-back" class="btn btn-outline-secondary" title="back" disabled><i class="fas fa-arrow-left"></i></button>
-            <button id="dis-forward" class="btn btn-outline-secondary" title="forward" disabled><i class="fas fa-arrow-right"></i></button>
-            <button id="dis-previous" class="btn btn-outline-secondary" title="previous function" disabled><i class="fas fa-angle-double-up"></i></button>
-            <button id="dis-next" class="btn btn-outline-secondary" title="next function" disabled><i class="fas fa-angle-double-down"></i></button>
+        {# history of visited locations (like undo/redo, also with the browser buttons) and neighbouring functions #}
+        <div class="btn-group btn-group-sm mr-2" role="group" aria-label="visited locations">
+            <button id="dis-back" class="btn btn-outline-secondary" title="Go back to the previously visited location" disabled><i class="fas fa-undo"></i></button>
+            <button id="dis-forward" class="btn btn-outline-secondary" title="Go forward again (after going back)" disabled><i class="fas fa-redo"></i></button>
+        </div>
+        <div class="btn-group btn-group-sm mr-2" role="group" aria-label="functions">
+            <button id="dis-previous" class="btn btn-outline-secondary" title="Go to the function before this one" disabled><i class="fas fa-angle-up"></i> Previous function</button>
+            <button id="dis-next" class="btn btn-outline-secondary" title="Go to the function after this one" disabled><i class="fas fa-angle-down"></i> Next function</button>
         </div>
         <form id="dis-goto" class="form-inline mr-2">
             <input id="dis-goto-input" class="form-control form-control-sm" placeholder="address or name" aria-label="go to" disabled>

@@ -70,7 +70,7 @@ decompiling.
 - JS tests: `bun test` (`test/integration/web_interface/js/`) run by `test_r2_client.py`, with the files
   served by `Bun.serve`. In bun 1.4, `expect(promise).rejects` hangs on promises settled by worker
   messages: use the `rejectsWith` helper.
-- Viewer core (chunk 4): `DisassemblyRoutes` (`/disassembly/<uid>?addr=…`, download privilege),
+- Viewer core (chunk 4): route in `IORoutes` (`/disassembly/<uid>?addr=…`, download privilege),
   `templates/disassembly.html`, `js/disassembly/viewer.js` (page) and `listing.js` (helpers, tested with
   bun). `r2_core.js` sets `cfg.json.num=hex`: addresses are hex strings (64 bit values don't fit JS
   numbers, use `BigInt`); some small numbers (e.g. `bits`) stay numbers. Navigation uses the browser
