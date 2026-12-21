@@ -86,3 +86,15 @@
         {{ offset | hex }}
     </a>
 {%- endmacro %}
+{#
+    Link to the disassembly viewer at an address (hex string, e.g. "0x1234"), in the file as it is linked (as shown
+    by r2). The viewer needs the download privilege: without it, the text is shown without a link (or nothing with
+    hide_without_link, for texts that only make sense as a link).
+#}
+{% macro disassembly_link(uid, address, may_download, text=None, class="text-monospace", hide_without_link=False) %}
+    {%- if may_download -%}
+        <a class="{{ class }}" href="/disassembly/{{ uid }}?addr={{ address }}" title="show in the disassembly">{{ text or address }}</a>
+    {%- elif not hide_without_link -%}
+        <span class="{{ class }}">{{ text or address }}</span>
+    {%- endif -%}
+{% endmacro %}

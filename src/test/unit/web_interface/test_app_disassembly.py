@@ -45,19 +45,54 @@ CWE_RESULT = {
         {'cwe_id': 'CWE215', 'plugin_version': '0.2', 'warnings': ['(Information Exposure) old result']},
     ]
 }
-CWE_FO = create_test_file_object(
-    uid='cwe_uid', analyses={'cwe_checker': generate_analysis_entry(plugin_version='1.2.0', analysis_result=CWE_RESULT)}
+INPUT_VECTORS_RESULT = {
+    'inputs': {'environment': [{'name': 'getenv', 'xrefs': ['0x125b7', '0x12a40'], 'count': None}]},
+    'configs': [],
+    'url_paths': [],
+    'domains': [],
+}
+
+
+def _elf_result(machine_type: str, entrypoint: int, exported: list[tuple[str, int]]) -> dict:
+    return {
+        'header': {'entrypoint': entrypoint, 'machine_type': machine_type},
+        'exported_functions': [{'name': name, 'offset': offset} for name, offset in exported],
+        'imported_functions': [{'name': 'printf', 'offset': 0}],
+    }
+
+
+PLUGIN_VERSIONS = {'cwe_checker': '1.2.0', 'input_vectors': '1.0.0', 'elf_analysis': '1.0.1'}
+CODE_FO = create_test_file_object(
+    uid='code_uid',
+    analyses={
+        plugin: generate_analysis_entry(plugin_version=PLUGIN_VERSIONS[plugin], analysis_result=result)
+        for plugin, result in [
+            ('cwe_checker', CWE_RESULT),
+            ('input_vectors', INPUT_VECTORS_RESULT),
+            # on x86, functions can start at odd addresses
+            ('elf_analysis', _elf_result('x86_64', 0x1140, [('main', 0x1229)])),
+        ]
+    },
 )
-CWE_VIEW = (Path(get_src_dir()) / 'plugins/analysis/cwe_checker/view/cwe_checker.html').read_text()
+# 32 bit ARM: the lowest bit of the addresses of Thumb functions is set; shared object: entry point 0
+ARM_FO = create_test_file_object(
+    uid='arm_uid',
+    analyses={
+        'elf_analysis': generate_analysis_entry(
+            plugin_version='1.0.1', analysis_result=_elf_result('arm', 0, [('main', 0x62D), ('arm_function', 0x700)])
+        )
+    },
+)
 CONTAINER_FO = create_test_file_object(uid='container_uid')
-CONTAINER_FO.files_included = {CWE_FO.uid}
-TEST_OBJECTS = {fo.uid: fo for fo in (CWE_FO, CONTAINER_FO)}
+CONTAINER_FO.files_included = {CODE_FO.uid}
+TEST_OBJECTS = {fo.uid: fo for fo in (CODE_FO, ARM_FO, CONTAINER_FO)}
 
 
 class IntercomMock(CommonIntercomMock):
     def get_available_analysis_plugins(self):
         plugins = super().get_available_analysis_plugins()
-        plugins['cwe_checker'] = ('cwe_checker', False, {'default': True}, '1.2.0', *self._common_fields[1:])
+        for plugin, version in PLUGIN_VERSIONS.items():
+            plugins[plugin] = (plugin, False, {'default': True}, version, *self._common_fields[1:])
         return plugins
 
 
@@ -69,26 +104,67 @@ class DbMock(CommonDatabaseMock):
 
     @staticmethod
     def get_view(plugin_name):
-        return CWE_VIEW.encode() if plugin_name == 'cwe_checker' else b''
+        view = Path(get_src_dir()) / 'plugins' / 'analysis' / plugin_name / 'view' / f'{plugin_name}.html'
+        return view.read_bytes() if plugin_name in PLUGIN_VERSIONS else b''
+
+
+def _links(page: str, uid: str) -> list[str]:
+    return re.findall(rf'href="/disassembly/{uid}\?addr=([^"]+)"', page)
+
+
+def _get_analysis_page(test_client, monkeypatch, uid: str, plugin: str | None = None, may_download=True) -> str:
+    monkeypatch.setattr(
+        analysis_routes, 'user_has_privilege', lambda _, privilege: privilege != 'download' or may_download
+    )
+    return test_client.get(f'/analysis/{uid}/{plugin}' if plugin else f'/analysis/{uid}').data.decode()
 
 
 @pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock, intercom_mock_class=IntercomMock)
-def test_cwe_checker_view_links(test_client):
-    page = test_client.get(f'/analysis/{CWE_FO.uid}/cwe_checker').data.decode()
-    assert f'href="/disassembly/{CWE_FO.uid}?addr=0x1287"' in page
+def test_cwe_checker_view_links(test_client, monkeypatch):
+    page = _get_analysis_page(test_client, monkeypatch, CODE_FO.uid, 'cwe_checker')
+    assert _links(page, CODE_FO.uid) == ['0x1287']  # none for the old result
     assert 'view at 0x1287' in page
     assert '(Information Exposure) old result' in page
-    assert page.count('?addr=') == 1  # none for the old result
+
+    page = _get_analysis_page(test_client, monkeypatch, CODE_FO.uid, 'cwe_checker', may_download=False)
+    assert _links(page, CODE_FO.uid) == []
+    assert 'view at 0x' not in page
+
+
+@pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock, intercom_mock_class=IntercomMock)
+def test_input_vectors_view_links(test_client, monkeypatch):
+    page = _get_analysis_page(test_client, monkeypatch, CODE_FO.uid, 'input_vectors')
+    assert _links(page, CODE_FO.uid) == ['0x125b7', '0x12a40']
+
+    page = _get_analysis_page(test_client, monkeypatch, CODE_FO.uid, 'input_vectors', may_download=False)
+    assert _links(page, CODE_FO.uid) == []
+    assert '0x125b7</span>, <span class="text-monospace">0x12a40' in page
+
+
+@pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock, intercom_mock_class=IntercomMock)
+@pytest.mark.parametrize(
+    ('uid', 'expected'),
+    [
+        (CODE_FO.uid, ['0x1229', '0x1140']),  # main (exported_functions comes before header), entry point
+        (ARM_FO.uid, ['0x62c', '0x700']),  # Thumb bit cleared; no link for entry point 0 (and imports)
+    ],
+)
+def test_elf_analysis_view_links(test_client, monkeypatch, uid, expected):
+    page = _get_analysis_page(test_client, monkeypatch, uid, 'elf_analysis')
+    assert _links(page, uid) == expected
+    if uid == ARM_FO.uid:
+        assert '>0x62d</a> (1581)' in page  # the stored value is shown
+
+    page = _get_analysis_page(test_client, monkeypatch, uid, 'elf_analysis', may_download=False)
+    assert _links(page, uid) == []
+    assert '0x1229</span> (4649)' in page or '0x62d</span> (1581)' in page
 
 
 @pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
 @pytest.mark.parametrize('may_download', [True, False])
-@pytest.mark.parametrize('uid', [CWE_FO.uid, CONTAINER_FO.uid])  # also for files with included files
+@pytest.mark.parametrize('uid', [CODE_FO.uid, CONTAINER_FO.uid])  # also for files with included files
 def test_disassembly_button(test_client, monkeypatch, uid, may_download):
-    monkeypatch.setattr(
-        analysis_routes, 'user_has_privilege', lambda _, privilege: privilege != 'download' or may_download
-    )
-    page = test_client.get(f'/analysis/{uid}').data.decode()
+    page = _get_analysis_page(test_client, monkeypatch, uid, may_download=may_download)
     button = re.search(r'<button id="disassembly-button"[^>]*>', page).group(0)
     assert ('disabled' not in button) == may_download
     assert f'/disassembly/{uid}' in button
@@ -97,7 +173,7 @@ def test_disassembly_button(test_client, monkeypatch, uid, may_download):
 @pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
 @pytest.mark.parametrize(('size', 'enabled'), [(50 * 1024 * 1024, True), (50 * 1024 * 1024 + 1, False)])
 def test_disassembly_button_size(test_client, monkeypatch, size, enabled):
-    monkeypatch.setattr(CWE_FO, 'size', size)
-    page = test_client.get(f'/analysis/{CWE_FO.uid}').data.decode()
+    monkeypatch.setattr(CODE_FO, 'size', size)
+    page = test_client.get(f'/analysis/{CODE_FO.uid}').data.decode()
     button = re.search(r'<button id="disassembly-button"[^>]*>', page).group(0)
     assert ('disabled' not in button) == enabled

@@ -1,4 +1,5 @@
 {% extends "analysis_plugins/general_information.html" %}
+{% import 'macros.html' as macros %}
 
 {% block analysis_result_details %}
 
@@ -16,11 +17,9 @@
                 {% for warning in cwe.warning_details or [] %}
                     <li>
                         {{ warning.description }}
-                        {% if user_may_download %}
-                            {% for address in warning.addresses %}
-                                <a class="badge badge-light text-monospace" href="/disassembly/{{ uid }}?addr={{ address }}" title="show in the disassembly">view at {{ address }}</a>
-                            {% endfor %}
-                        {% endif %}
+                        {% for address in warning.addresses %}
+                            {{ macros.disassembly_link(uid, address, user_may_download, text='view at ' ~ address, class='badge badge-light text-monospace', hide_without_link=True) }}
+                        {% endfor %}
                     </li>
                 {% else %}
                     {% for message in cwe.warnings %}
