@@ -11,9 +11,12 @@ from __future__ import annotations
 import ctypes
 import json
 import shutil
+from pathlib import Path
 
+import lief
 import pytest
 
+from helperFunctions.fileSystem import get_src_dir
 from install.frontend import R2_WASM_PATH
 from test.common_helper import get_test_data_dir
 
@@ -164,6 +167,42 @@ def test_raw_blob(r2):
     xrefs = r2.cmdj(f'axtj @ {RAW_CALL_TARGET:#x}')
     assert xrefs[0]['type'] == 'CALL'
     assert (num(xrefs[0]['from']), num(xrefs[0]['fcn_addr'])) == (RAW_CALL_ADDR, RAW_BASE)
+
+
+def test_raw_blob_big_endian(r2, tmp_path):
+    """
+    The code of a big endian MIPS ELF file, as raw blob at the address of its .text section (like firmware without
+    loader information): with the options of the viewer, it is disassembled like the ELF file.
+    """
+    elf_path = Path(get_src_dir()) / 'plugins/analysis/cpu_architecture/test/data/hello_world_mips3'
+    text = lief.ELF.parse(str(elf_path)).get_section('.text')
+    (tmp_path / 'mips.bin').write_bytes(bytes(text.content))
+    shutil.copy(elf_path, tmp_path / 'mips.elf')
+
+    r2.cmd('o /work/mips.elf')
+    expected = [op['disasm'] for op in r2.cmdj(f'pdj 16 @ {text.virtual_address:#x}')]
+    r2.cmd('o-*')
+
+    r2.cmd(f'o /work/mips.bin {text.virtual_address:#x}')
+    r2.cmd('e asm.arch=mips')
+    r2.cmd('e asm.bits=32')
+    r2.cmd('e cfg.bigendian=true')
+    assert [op['disasm'] for op in r2.cmdj(f'pdj 16 @ {text.virtual_address:#x}')] == expected
+    r2.cmd(f'omp {r2.cmdj("omj")[0]["map"]} r-x')
+    r2.cmd(f'af @ {text.virtual_address:#x}')
+    assert num(r2.cmdj('aflj')[0]['addr']) == text.virtual_address
+
+
+def test_architectures(r2):
+    """The viewer lists the architectures of this build with `Laj` and checks `e asm.arch` after setting it."""
+    plugins = r2.cmdj('Laj')
+    assert {'arm', 'mips', 'ppc', 'x86'} <= {plugin['arch'] for plugin in plugins}
+    mips = next(plugin for plugin in plugins if plugin['arch'] == 'mips')
+    assert sorted(num(bits) for bits in mips['bits']) == [16, 32, 64]
+
+    r2.cmd('e asm.arch=mips')
+    r2.cmd('e asm.arch=unknown')
+    assert r2.cmd('e asm.arch').strip() == 'mips', 'r2 ignores unknown architectures'
 
 
 def test_64_bit_addresses(r2):

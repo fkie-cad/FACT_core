@@ -94,6 +94,15 @@ decompiling.
   entry point (0 for shared objects: no link) and exported functions (imports have address 0); on 32 bit
   ARM (`machine_type` `arm`) the Thumb bit is cleared for the link. Not on x86: functions can start at odd
   addresses there.
+- Raw blobs (chunk 7): mapping form in the viewer (architecture, bits, endianness, base address, entry
+  points), opened automatically if r2 finds no file format (`ij` without `bin`; r2's default architecture
+  in this build is `wasm`) and by the "Raw mapping" button. The mapping is kept in the URL (`arch`,
+  `bits`, `endian`, `base`, `entries`), submitting reloads the page. Defaults: the cpu_architecture
+  result of the file or, mostly for raw blobs, the most common one in its firmware
+  (`web_interface/disassembly.py`; only the metadata detection `(M)` names bits and endianness).
+  The architectures come from `Laj`: the wasm build only has 6502, arm, bf, bpf, dalvik, mips, ppc, pyc,
+  riscv, wasm, x86 and z80 (no SPARC, SuperH, Xtensa, AVR, m68k, ARC). r2 ignores unknown `asm.arch`
+  values: `r2_core.js` reads it back. `cfg.bigendian` for big endian blobs.
 
 ## Chunks
 
@@ -136,5 +145,5 @@ decompiling.
 - [x] 6 Entry points
 - [x] 6b More entry points (input_vectors, elf_analysis)
 - [ ] 6c File offsets: TODO after the merge, onto master
-- [ ] 7 Raw blobs
+- [x] 7 Raw blobs
 - [ ] 8 Docs and final PR

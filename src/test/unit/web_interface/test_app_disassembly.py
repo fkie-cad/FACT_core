@@ -10,18 +10,6 @@ from test.unit.conftest import CommonIntercomMock
 from web_interface.components import analysis_routes
 
 
-def test_disassembly_page(test_client):
-    rv = test_client.get(f'/disassembly/{TEST_FW.uid}')
-    assert rv.status_code == HTTPStatus.OK
-    page = rv.data.decode()
-    assert f'Disassembly of {TEST_FW.file_name}' in page
-    assert 'js/disassembly/viewer.js' in page
-    assert f'"fileUrl": "/download/{TEST_FW.uid}"' in page
-    assert '/static/r2/' in page
-    assert 'radare2.wasm' in page
-    assert 'radare2</a> 6.2.6' in page
-
-
 def test_disassembly_page_unknown_uid(test_client):
     rv = test_client.get('/disassembly/unknown_uid')
     assert rv.status_code == HTTPStatus.NOT_FOUND
@@ -85,7 +73,15 @@ ARM_FO = create_test_file_object(
 )
 CONTAINER_FO = create_test_file_object(uid='container_uid')
 CONTAINER_FO.files_included = {CODE_FO.uid}
-TEST_OBJECTS = {fo.uid: fo for fo in (CODE_FO, ARM_FO, CONTAINER_FO)}
+BLOB_FO = create_test_file_object(uid='blob_uid')
+BLOB_FO.parent_firmware_uids = {CONTAINER_FO.uid}
+TEST_OBJECTS = {fo.uid: fo for fo in (CODE_FO, ARM_FO, CONTAINER_FO, BLOB_FO)}
+CPU_ARCHITECTURE_RESULTS = {CODE_FO.uid: ['ARM, 32-bit, little endian (M)', 'armv7']}
+FIRMWARE_SUMMARY = {
+    'ARM, 32-bit, little endian (M)': ['uid_1'],
+    'MIPS, 32-bit, big endian (M)': ['uid_2', 'uid_3'],
+    'mips32r2': ['uid_2', 'uid_3', 'uid_4'],  # most common, but r2 needs bits and endianness as well
+}
 
 
 class IntercomMock(CommonIntercomMock):
@@ -101,6 +97,17 @@ class DbMock(CommonDatabaseMock):
         if uid in TEST_OBJECTS:
             return TEST_OBJECTS[uid]
         return super().get_object(uid, analysis_filter=analysis_filter)
+
+    @staticmethod
+    def get_analysis(uid, plugin):
+        if plugin != 'cpu_architecture' or uid not in CPU_ARCHITECTURE_RESULTS:
+            return None
+        architectures = [{'value': value, 'detection_method': 'x'} for value in CPU_ARCHITECTURE_RESULTS[uid]]
+        return {'result': {'architectures': architectures}}
+
+    @staticmethod
+    def get_summary(fo, selected_analysis, *_, **__):
+        return FIRMWARE_SUMMARY if (fo.uid, selected_analysis) == (CONTAINER_FO.uid, 'cpu_architecture') else None
 
     @staticmethod
     def get_view(plugin_name):
@@ -177,3 +184,33 @@ def test_disassembly_button_size(test_client, monkeypatch, size, enabled):
     page = test_client.get(f'/analysis/{CODE_FO.uid}').data.decode()
     button = re.search(r'<button id="disassembly-button"[^>]*>', page).group(0)
     assert ('disabled' not in button) == enabled
+
+
+@pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
+def test_disassembly_page(test_client):
+    rv = test_client.get(f'/disassembly/{TEST_FW.uid}')
+    assert rv.status_code == HTTPStatus.OK
+    page = rv.data.decode()
+    assert f'Disassembly of {TEST_FW.file_name}' in page
+    assert 'js/disassembly/viewer.js' in page
+    assert f'"fileUrl": "/download/{TEST_FW.uid}"' in page
+    assert '/static/r2/' in page
+    assert 'radare2.wasm' in page
+    assert 'radare2</a> 6.2.6' in page
+    assert '"rawDefaults": null' in page
+    assert 'id="dis-raw-form"' in page
+
+
+@pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
+@pytest.mark.parametrize(
+    ('uid', 'expected'),
+    [
+        # from the result of the file
+        ('code_uid', '{"arch": "arm", "bits": 32, "endian": "little", "from_firmware": false, '),
+        # raw blobs rarely have one: from the most common result in the firmware
+        ('blob_uid', '{"arch": "mips", "bits": 32, "endian": "big", "from_firmware": true, '),
+    ],
+)
+def test_disassembly_page_raw_defaults(test_client, uid, expected):
+    page = test_client.get(f'/disassembly/{uid}').data.decode()
+    assert f'"rawDefaults": {expected}' in page

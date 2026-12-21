@@ -79,6 +79,9 @@ const methods = {
     pendingLevels() {
         return getCore().pendingLevels();
     },
+    async architectures({ wasmUrl }) {
+        return R2Core.architectures(await loadModule(wasmUrl));
+    },
     cmd(command) {
         return getCore().cmd(command);
     },

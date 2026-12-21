@@ -1,4 +1,5 @@
 /* jshint esversion: 11, module: true */
+/* globals URLSearchParams */
 import { expect, test } from "bun:test";
 import {
     filterItems,
@@ -6,6 +7,8 @@ import {
     getNeighbourFunction,
     getTarget,
     parseLocation,
+    parseRawOptions,
+    setRawOptions,
     sortFunctions,
     toAddress,
 } from "../../../../web_interface/static/js/disassembly/listing.js";
@@ -52,4 +55,22 @@ test("filter", () => {
     expect(filterItems(items, " IMP ", name, 10)).toEqual({ shown: ["sym.imp.printf", "sym.imp.puts"], total: 2 });
     expect(filterItems(items, "imp", name, 1)).toEqual({ shown: ["sym.imp.printf"], total: 2 });
     expect(filterItems(items, "nothing", name, 10)).toEqual({ shown: [], total: 0 });
+});
+
+test("raw options in the URL", () => {
+    expect(parseRawOptions(new URLSearchParams("addr=0x10"))).toBeNull();
+    expect(parseRawOptions(new URLSearchParams("arch=mips"))).toEqual({
+        arch: "mips",
+        bits: 32,
+        endian: "little",
+        base: "0",
+        entries: [],
+    });
+    const raw = { arch: "arm", bits: 16, endian: "big", base: "0x8000", entries: ["0x8000", "0x8100"] };
+    const params = setRawOptions(new URLSearchParams("addr=0x8004&other=1"), raw);
+    expect(params.toString()).toBe("other=1&arch=arm&bits=16&endian=big&base=0x8000&entries=0x8000%2C0x8100");
+    expect(parseRawOptions(params)).toEqual(raw);
+    expect(parseRawOptions(new URLSearchParams("arch=arm&entries= 0x1, ,0x2"))?.entries).toEqual(["0x1", "0x2"]);
+    // back to the file format detected by r2
+    expect(setRawOptions(params, null).toString()).toBe("other=1");
 });
