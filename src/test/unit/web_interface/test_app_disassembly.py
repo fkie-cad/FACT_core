@@ -7,6 +7,7 @@ import pytest
 from helperFunctions.fileSystem import get_src_dir
 from test.common_helper import TEST_FW, CommonDatabaseMock, create_test_file_object, generate_analysis_entry
 from test.unit.conftest import CommonIntercomMock
+from web_interface.components import analysis_routes
 
 
 def test_disassembly_page(test_client):
@@ -81,15 +82,13 @@ def test_cwe_checker_view_links(test_client):
 
 
 @pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
-@pytest.mark.parametrize(
-    ('uid', 'enabled'),
-    [
-        (CWE_FO.uid, True),
-        (CONTAINER_FO.uid, False),  # has included files
-    ],
-)
-def test_disassembly_button(test_client, uid, enabled):
+@pytest.mark.parametrize('may_download', [True, False])
+@pytest.mark.parametrize('uid', [CWE_FO.uid, CONTAINER_FO.uid])  # also for files with included files
+def test_disassembly_button(test_client, monkeypatch, uid, may_download):
+    monkeypatch.setattr(
+        analysis_routes, 'user_has_privilege', lambda _, privilege: privilege != 'download' or may_download
+    )
     page = test_client.get(f'/analysis/{uid}').data.decode()
     button = re.search(r'<button id="disassembly-button"[^>]*>', page).group(0)
-    assert ('disabled' not in button) == enabled
+    assert ('disabled' not in button) == may_download
     assert f'/disassembly/{uid}' in button

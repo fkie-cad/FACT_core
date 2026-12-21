@@ -33,11 +33,10 @@
     <div class="btn-group mr-2 mb-2" aria-label="Analysis buttons">
         <button class="btn btn-secondary">Analysis</button>
 
-        {# radare2 runs in the browser on the downloaded file; files with included files are containers #}
+        {# radare2 runs in the browser on the downloaded file. Shown for all files, also for ones with included files: #}
+        {# executables can contain them (e.g. self-extracting archives, or firmware embedded in an executable). #}
         {% if not user_may_download %}
             {{ button_tooltip('Disassembly (needs the download privilege)', 'disassembly-button', '/disassembly/', 'microchip', disabled=True) }}
-        {% elif firmware.files_included %}
-            {{ button_tooltip('Disassembly (not for files with included files)', 'disassembly-button', '/disassembly/', 'microchip', disabled=True) }}
         {% else %}
             {{ button_tooltip('Disassembly', 'disassembly-button', '/disassembly/', 'microchip') }}
         {% endif %}
