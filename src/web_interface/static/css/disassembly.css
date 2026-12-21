@@ -44,6 +44,9 @@
     text-overflow: ellipsis;
 }
 
+.dis-op {
+    padding-left: 0.4rem; /* room for the bar of the current line in dark mode */
+}
 .dis-op .dis-addr {
     display: inline-block;
     width: 13em;
@@ -72,4 +75,16 @@
 .dis-function.active .text-muted,
 .dis-string.active .text-muted {
     color: inherit !important;
+}
+
+/* dark mode: the light gray and the yellow of the light mode give too little contrast on the dark background */
+body.dark-mode .dis-op :is(.dis-addr, .dis-bytes) {
+    color: #adb5bd;
+}
+body.dark-mode .dis-current {
+    background-color: rgba(255, 193, 7, 0.15);
+    box-shadow: inset 3px 0 #ffc107;
+}
+body.dark-mode .dis-current a.dis-disasm {
+    color: #8cc4ff;
 }
