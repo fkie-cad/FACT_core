@@ -162,16 +162,30 @@ def test_raw_blob(r2):
 
 
 def test_64_bit_addresses(r2):
+    """
+    Addresses above 2**53 are not exact as JS numbers. With `cfg.json.num=hex`, r2 outputs them as hex strings
+    (which the viewer reads with BigInt): check that they are exact.
+
+    The raw blob (see RAW_BLOB) is mapped at HIGH_BASE instead of RAW_BASE:
+        HIGH_BASE + 0x0  fcn_a: push rbp; mov rbp, rsp; call fcn_b; nop; pop rbp; ret
+        HIGH_BASE + 0xc  padding: nop; nop; nop (in no function: the viewer shows linear disassembly there)
+        HIGH_BASE + 0xf  fcn_b: push rbp; mov rbp, rsp; pop rbp; ret
+    """
+    fcn_a = HIGH_BASE
+    padding = HIGH_BASE + 0xC
+    fcn_b = HIGH_BASE + RAW_CALL_TARGET - RAW_BASE
     r2.cmd(f'o /work/blob.bin {HIGH_BASE:#x}')
     r2.cmd('e asm.arch=x86')
     r2.cmd('e asm.bits=64')
     r2.cmd(f'omp {r2.cmdj("omj")[0]["map"]} r-x')
-    r2.cmd(f'af @ {HIGH_BASE:#x}')
+    r2.cmd(f'af @ {fcn_a:#x}')
 
-    disassembly = r2.cmdj(f'pdfj @ {HIGH_BASE:#x}')
-    assert num(disassembly['addr']) == HIGH_BASE
+    # listing of fcn_a: the function address and the call target are exact
+    disassembly = r2.cmdj(f'pdfj @ {fcn_a:#x}')
+    assert num(disassembly['addr']) == fcn_a
     call = next(op for op in disassembly['ops'] if op['type'] == 'call')
-    assert num(call['jump']) == HIGH_BASE + RAW_CALL_TARGET - RAW_BASE
-    # not in a function: linear disassembly
-    assert num(r2.cmdj(f'pdj 1 @ {HIGH_BASE + RAW_CALL_TARGET - RAW_BASE:#x}')[0]['addr']) > HIGH_BASE
-    assert r2.cmdj(f'afij @ {HIGH_BASE + len(RAW_BLOB):#x}') == []
+    assert num(call['jump']) == fcn_b
+
+    # padding: in no function (afij is empty), the linear disassembly starts exactly at its address
+    assert r2.cmdj(f'afij @ {padding:#x}') == []
+    assert num(r2.cmdj(f'pdj 1 @ {padding:#x}')[0]['addr']) == padding

@@ -6,7 +6,7 @@ from http import HTTPStatus
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from flask import Response, make_response, render_template, request
+from flask import Response, make_response, render_template, request, url_for
 from werkzeug.exceptions import BadRequestKeyError
 
 import config
@@ -15,6 +15,7 @@ from helperFunctions.database import get_shared_session
 from helperFunctions.pdf import build_pdf_report
 from helperFunctions.task_conversion import convert_analysis_task_to_fw_obj, create_analysis_task
 from helperFunctions.uid import create_uid
+from install.frontend import R2_WASM_PATH, R2_WASM_VERSION, STATIC_WEB_DIR
 from web_interface.components.component_base import GET, POST, AppRoute, ComponentBase
 from web_interface.security.decorator import roles_accepted
 from web_interface.security.privileges import PRIVILEGES
@@ -107,6 +108,23 @@ class IORoutes(ComponentBase):
         response.headers['Content-Disposition'] = f'attachment; filename={file_name}'
         response.headers['Content-Type'] = 'application/gzip' if packed else self._get_file_download_mime(contents, uid)
         return response
+
+    # ---- disassembly viewer (radare2 runs in the browser on the downloaded file: needs the download privilege)
+
+    @roles_accepted(*PRIVILEGES['download'])
+    @AppRoute('/disassembly/<uid>', GET)
+    def show_disassembly(self, uid: str) -> str | tuple[str, int]:
+        file_object = self.db.frontend.get_object(uid, analysis_filter=[])
+        if file_object is None:
+            return render_template('uid_not_found.html', uid=uid), HTTPStatus.NOT_FOUND
+        return render_template(
+            'disassembly.html',
+            uid=uid,
+            file_name=file_object.file_name,
+            r2_version=R2_WASM_VERSION,
+            wasm_url=url_for('static', filename=R2_WASM_PATH.relative_to(STATIC_WEB_DIR).as_posix()),
+            file_url=url_for('download_binary', uid=uid),
+        )
 
     def _get_file_download_mime(self, binary: bytes, uid: str) -> str:
         type_analysis = self.db.frontend.get_analysis(uid, 'file_type')

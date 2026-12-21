@@ -12,6 +12,7 @@ def test_disassembly_page(test_client):
     assert f'"fileUrl": "/download/{TEST_FW.uid}"' in page
     assert '/static/r2/' in page
     assert 'radare2.wasm' in page
+    assert 'radare2</a> 6.2.6' in page
 
 
 def test_disassembly_page_unknown_uid(test_client):
