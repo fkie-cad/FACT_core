@@ -7,10 +7,11 @@
 {# links to the disassembly: on 32 bit ARM, the lowest bit of a function's address marks Thumb code (not in the link) #}
 {% set thumb_bit = 1 if (analysis.header or {}).machine_type == 'arm' else 0 %}
 {% macro code_address(value) -%}
-    {%- if value -%}
-        {{ macros.disassembly_link(uid, (value - value % 2 * thumb_bit) | hex, user_may_download, text=value | hex) }} ({{ value }})
-    {%- else -%}
+    {#- value is an int: 0 means "no address" (the entry point of shared objects), so there is nothing to link to -#}
+    {%- if value == 0 -%}
         {{ value | hex }} ({{ value }})
+    {%- else -%}
+        {{ macros.disassembly_link(uid, (value - value % 2 * thumb_bit) | hex, user_may_download, text=value | hex) }} ({{ value }})
     {%- endif -%}
 {%- endmacro %}
 {% for key, value in analysis.items() | sort %}
