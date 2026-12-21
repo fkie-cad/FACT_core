@@ -1,19 +1,30 @@
-.dis-panel {
-    height: calc(70vh - 2rem);
+/* columns of the same height (also when stacked on small screens): cards and scroll areas fill them */
+.dis-column {
+    display: flex;
+    flex-direction: column;
+    height: 75vh;
+    min-height: 25rem;
+}
+
+.dis-fill {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.dis-listing-card {
+    flex-grow: 3;
+}
+
+.dis-scroll {
     overflow: auto;
 }
 
-.dis-listing {
-    height: 50vh;
-    overflow: auto;
+#dis-listing {
     font-size: 0.85rem;
     white-space: pre;
 }
 
-.dis-xrefs {
-    height: calc(20vh - 2rem);
-    min-height: 5rem;
-    overflow: auto;
+#dis-xrefs {
     font-size: 0.85rem;
 }
 
