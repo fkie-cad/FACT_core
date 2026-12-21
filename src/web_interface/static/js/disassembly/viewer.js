@@ -3,6 +3,7 @@
 // inserted with textContent.
 import { R2Client } from "./r2_client.js";
 import {
+    filterItems,
     formatAddress,
     getNeighbourFunction,
     getTarget,
@@ -13,6 +14,8 @@ import {
 
 // instructions shown for addresses outside of functions
 const LINEAR_OPS = 100;
+// entries shown in the function and string lists (the filter finds the others)
+const LIST_LIMIT = 500;
 const STAGES = {
     "download-r2": "Downloading radare2",
     "compile-r2": "Preparing radare2",
@@ -29,6 +32,16 @@ const LEVELS = {
 
 const byId = (id) => document.getElementById(id);
 
+// scroll `container` (only it: scrollIntoView would also scroll the page) so that `child` is visible
+function scrollTo(container, child, center) {
+    const offset = child.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    if (center) {
+        container.scrollTop += offset - container.clientHeight / 2;
+    } else if (offset < 0 || offset > container.clientHeight - child.offsetHeight) {
+        container.scrollTop += offset;
+    }
+}
+
 function element(tag, className = "", text = "") {
     const node = document.createElement(tag);
     node.className = className;
@@ -42,14 +55,18 @@ class DisassemblyViewer {
         this.fileUrl = fileUrl;
         this.r2 = new R2Client((progress) => this.showProgress(progress));
         this.functions = [];
+        this.strings = [];
         this.current = null; // {address, functionAddress}
         this.renderCount = 0;
+        this.xrefsCount = 0;
     }
 
     async start(location) {
         try {
             const { info } = await this.r2.open({ wasmUrl: this.wasmUrl, fileUrl: this.fileUrl });
             await this.analyse("default");
+            this.strings = (await this.r2.cmdj("izj")) ?? [];
+            this.renderStrings();
             if (!info?.bin?.arch) {
                 this.setStatus("radare2 could not detect the file format", "warning");
             }
@@ -76,7 +93,11 @@ class DisassemblyViewer {
             this.goTo(byId("dis-goto-input").value).catch((error) => this.setStatus(error.message, "warning"));
         };
         window.onpopstate = (event) => this.show(toAddress(event.state?.address ?? this.current.address));
-        for (const id of ["dis-back", "dis-forward", "dis-previous", "dis-next", "dis-goto-input"]) {
+        byId("dis-filter").oninput = () => {
+            this.renderFunctions();
+            this.renderStrings();
+        };
+        for (const id of ["dis-back", "dis-forward", "dis-previous", "dis-next", "dis-goto-input", "dis-filter"]) {
             byId(id).disabled = false;
         }
     }
@@ -185,6 +206,26 @@ class DisassemblyViewer {
         byId("dis-goto-input").value = hex;
         this.renderListing(ops, address);
         this.highlightFunction();
+        // inside a function: who calls it, otherwise: references to the address
+        const fcnLabel = fcn ? `${fcn.name} (${formatAddress(this.current.functionAddress)})` : hex;
+        await this.showXrefs(this.current.functionAddress ?? address, fcnLabel);
+    }
+
+    async showXrefs(address, label) {
+        const xrefsId = ++this.xrefsCount;
+        const xrefs = (await this.r2.cmdj(`axtj @ ${formatAddress(address)}`)) ?? [];
+        if (xrefsId !== this.xrefsCount) {
+            return;
+        }
+        byId("dis-xrefs-title").textContent = `References to ${label}: ${xrefs.length}`;
+        byId("dis-xrefs").replaceChildren(
+            ...xrefs.map((xref) => {
+                const from = toAddress(xref.from);
+                const where = xref.fcn_name ? `${xref.fcn_name} ` : "";
+                const text = `${formatAddress(from)}  ${(xref.type ?? "").padEnd(5)} ${where}${xref.opcode ?? ""}`;
+                return this.link("list-group-item list-group-item-action py-0 px-2 dis-xref", from, text);
+            }),
+        );
     }
 
     async loadOps(fcn, hex) {
@@ -207,24 +248,33 @@ class DisassemblyViewer {
         return anchor;
     }
 
+    // one instruction: a click on the address shows the references to it, jump and call targets are links
+    renderOp(op) {
+        const address = toAddress(op.addr);
+        const addressCell = element("span", "dis-addr", formatAddress(address));
+        addressCell.title = "show the references to this address";
+        addressCell.onclick = () => this.showXrefs(address, formatAddress(address));
+        const target = getTarget(op);
+        const text = op.disasm ?? "invalid";
+        const row = element("div", "dis-op");
+        row.append(
+            addressCell,
+            element("span", "dis-bytes", op.bytes ?? ""),
+            target === null ? element("span", "dis-disasm", text) : this.link("dis-disasm", target, text),
+        );
+        return row;
+    }
+
     renderListing(ops, address) {
         const listing = byId("dis-listing");
         const rows = [];
         let targetRow = null;
         for (const op of ops) {
-            const opAddress = toAddress(op.addr);
             for (const flag of op.flags ?? []) {
                 rows.push(element("div", "dis-flag", `${flag}:`));
             }
-            const row = element("div", "dis-op");
-            row.append(
-                element("span", "dis-addr", formatAddress(opAddress)),
-                element("span", "dis-bytes", op.bytes ?? ""),
-            );
-            const target = getTarget(op);
-            const text = op.disasm ?? "invalid";
-            row.append(target === null ? element("span", "dis-disasm", text) : this.link("dis-disasm", target, text));
-            if (opAddress === address) {
+            const row = this.renderOp(op);
+            if (toAddress(op.addr) === address) {
                 row.classList.add("dis-current");
                 targetRow = row;
             }
@@ -234,25 +284,54 @@ class DisassemblyViewer {
             rows.push(element("div", "text-muted", "no instructions at this address"));
         }
         listing.replaceChildren(...rows);
-        (targetRow ?? listing.firstChild).scrollIntoView({ block: targetRow ? "center" : "start" });
+        listing.scrollTop = 0;
+        if (targetRow !== null) {
+            scrollTo(listing, targetRow, true);
+        }
+    }
+
+    // render the entries of `items` matching the filter into the list `listId`
+    renderList(listId, countId, items, getText, renderItem) {
+        const { shown, total } = filterItems(items, byId("dis-filter").value, getText, LIST_LIMIT);
+        const entries = shown.map(renderItem);
+        if (total > shown.length) {
+            entries.push(element("div", "list-group-item py-1 px-2 text-muted", `${total - shown.length} more: filter`));
+        }
+        byId(listId).replaceChildren(...entries);
+        byId(countId).textContent = total === items.length ? `${total}` : `${total}/${items.length}`;
     }
 
     renderFunctions() {
-        const list = byId("dis-functions");
-        list.replaceChildren(
-            ...this.functions.map((fcn) => {
-                const address = toAddress(fcn.addr);
-                const item = this.link(
-                    "list-group-item list-group-item-action py-1 px-2 dis-function",
-                    address,
-                    element("span", "", fcn.name),
-                    element("small", "text-muted ml-2", formatAddress(address)),
-                );
-                item.dataset.address = address.toString();
-                return item;
-            }),
-        );
-        byId("dis-function-count").textContent = `${this.functions.length}`;
+        this.renderList("dis-functions", "dis-function-count", this.functions, (fcn) => fcn.name, (fcn) => {
+            const address = toAddress(fcn.addr);
+            const item = this.link(
+                "list-group-item list-group-item-action py-1 px-2 dis-function",
+                address,
+                element("span", "", fcn.name),
+                element("small", "text-muted ml-2", formatAddress(address)),
+            );
+            item.dataset.address = address.toString();
+            return item;
+        });
+        if (this.current !== null) {
+            this.highlightFunction();
+        }
+    }
+
+    // a click on a string shows where it is used (it is data: there is nothing to disassemble)
+    renderStrings() {
+        this.renderList("dis-strings", "dis-string-count", this.strings, (string) => string.string ?? "", (string) => {
+            const address = toAddress(string.vaddr);
+            const item = element("button", "list-group-item list-group-item-action py-1 px-2 dis-string");
+            item.title = `${string.string}\n${formatAddress(address)} (${string.section ?? ""}): show references`;
+            item.append(element("span", "", string.string), element("small", "text-muted ml-2", formatAddress(address)));
+            item.onclick = () => {
+                byId("dis-strings").querySelectorAll(".active").forEach((active) => active.classList.remove("active"));
+                item.classList.add("active");
+                this.showXrefs(address, `"${string.string}"`);
+            };
+            return item;
+        });
     }
 
     highlightFunction() {
@@ -261,7 +340,7 @@ class DisassemblyViewer {
             const isActive = item.dataset.address === active;
             item.classList.toggle("active", isActive);
             if (isActive) {
-                item.scrollIntoView({ block: "nearest" });
+                scrollTo(byId("dis-functions"), item, false);
             }
         }
     }

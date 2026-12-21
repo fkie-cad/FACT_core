@@ -42,3 +42,10 @@ export function sortFunctions(functions) {
         return difference === 0n ? 0 : difference > 0n ? 1 : -1;
     });
 }
+
+// the items whose text contains `query` (ignoring case), at most `limit` of them
+export function filterItems(items, query, getText, limit) {
+    const needle = query.trim().toLowerCase();
+    const matches = needle === "" ? items : items.filter((item) => getText(item).toLowerCase().includes(needle));
+    return { shown: matches.slice(0, limit), total: matches.length };
+}

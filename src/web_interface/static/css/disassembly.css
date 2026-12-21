@@ -1,22 +1,43 @@
 .dis-panel {
-    height: 70vh;
+    height: calc(70vh - 2rem);
     overflow: auto;
 }
 
-#dis-listing {
+.dis-listing {
+    height: 50vh;
+    overflow: auto;
     font-size: 0.85rem;
     white-space: pre;
 }
 
-.dis-function {
+.dis-xrefs {
+    height: calc(20vh - 2rem);
+    min-height: 5rem;
+    overflow: auto;
+    font-size: 0.85rem;
+}
+
+.dis-function,
+.dis-string,
+.dis-xref {
     font-size: 0.85rem;
     white-space: nowrap;
+}
+
+.dis-xref {
+    white-space: pre;
+}
+
+.dis-string {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .dis-op .dis-addr {
     display: inline-block;
     width: 13em;
     color: var(--secondary);
+    cursor: pointer;
 }
 
 .dis-op .dis-bytes {
@@ -37,6 +58,7 @@
     background-color: rgba(255, 193, 7, 0.35);
 }
 
-.dis-function.active .text-muted {
+.dis-function.active .text-muted,
+.dis-string.active .text-muted {
     color: inherit !important;
 }
