@@ -35,8 +35,12 @@
 
         {# radare2 runs in the browser on the downloaded file. Shown for all files, also for ones with included files: #}
         {# executables can contain them (e.g. self-extracting archives, or firmware embedded in an executable). #}
+        {# Larger files are rarely embedded firmware and too large for a disassembler in the browser (not enforced in the route). #}
+        {% set disassembly_max_size = 50 * 1024 * 1024 %}
         {% if not user_may_download %}
             {{ button_tooltip('Disassembly (needs the download privilege)', 'disassembly-button', '/disassembly/', 'microchip', disabled=True) }}
+        {% elif firmware.size and firmware.size > disassembly_max_size %}
+            {{ button_tooltip('Disassembly (only for files up to 50 MiB)', 'disassembly-button', '/disassembly/', 'microchip', disabled=True) }}
         {% else %}
             {{ button_tooltip('Disassembly', 'disassembly-button', '/disassembly/', 'microchip') }}
         {% endif %}

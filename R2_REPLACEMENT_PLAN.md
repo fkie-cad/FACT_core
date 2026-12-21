@@ -81,8 +81,9 @@ decompiling.
   address outside functions; a click on an instruction address or a string shows the references to it.
   Panels scroll with `scrollTo()` in `viewer.js`: `scrollIntoView` also scrolls the page.
 - Entry points (chunk 6): "Disassembly" button in the analysis group for all files (disabled without the
-  download privilege). Also for files with included files: executables can contain them (self-extracting
-  archives, firmware embedded in an executable). cwe_checker 1.2.0 stores `warning_details` (description,
+  download privilege or above 50 MiB: larger files are rarely embedded firmware; the route itself has no
+  limit). Also for files with included files: executables can contain them (self-extracting archives,
+  firmware embedded in an executable). cwe_checker 1.2.0 stores `warning_details` (description,
   hex addresses) per CWE; the view links them to `/disassembly/<uid>?addr=`. The addresses are taken
   from the warnings' `tids` (`instr_0x001012b9_2`): cwe_checker 0.9 outputs `addresses` as decimal
   numbers. Ghidra loads ELF files linked at 0 at 0x100000 (64 bit) / 0x10000 (32 bit): this offset is
