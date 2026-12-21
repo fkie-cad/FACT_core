@@ -88,6 +88,12 @@ decompiling.
   from the warnings' `tids` (`instr_0x001012b9_2`): cwe_checker 0.9 outputs `addresses` as decimal
   numbers. Ghidra loads ELF files linked at 0 at 0x100000 (64 bit) / 0x10000 (32 bit): this offset is
   subtracted (checked against r2 on x86-64, ARM and MIPS files). Old results keep the plain warnings.
+- More entry points (chunk 6b): macro `disassembly_link` in `templates/macros.html` (plain text without
+  the download privilege), used by the cwe_checker, input_vectors and elf_analysis views. input_vectors'
+  call sites (r2 6.2.0 in its image) match r2 6.2.6 (checked: 45 call sites in 3 files). elf_analysis:
+  entry point (0 for shared objects: no link) and exported functions (imports have address 0); on 32 bit
+  ARM (`machine_type` `arm`) the Thumb bit is cleared for the link. Not on x86: functions can start at odd
+  addresses there.
 
 ## Chunks
 
@@ -128,7 +134,7 @@ decompiling.
 - [x] 4 Viewer core
 - [x] 5 Viewer references
 - [x] 6 Entry points
-- [ ] 6b More entry points (input_vectors, elf_analysis)
+- [x] 6b More entry points (input_vectors, elf_analysis)
 - [ ] 6c File offsets: TODO after the merge, onto master
 - [ ] 7 Raw blobs
 - [ ] 8 Docs and final PR
