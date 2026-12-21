@@ -1,4 +1,5 @@
 /* jshint esversion: 11, module: true */
+/* globals URLSearchParams */
 // Helpers of the disassembly viewer that don't need r2 or the page.
 
 // r2 outputs addresses as hex strings (cfg.json.num=hex), small numbers may stay numbers
@@ -48,4 +49,44 @@ export function filterItems(items, query, getText, limit) {
     const needle = query.trim().toLowerCase();
     const matches = needle === "" ? items : items.filter((item) => getText(item).toLowerCase().includes(needle));
     return { shown: matches.slice(0, limit), total: matches.length };
+}
+
+// raw blob mapping (see R2Core.create) in the URL parameters of the page: null if the file is not mapped as raw blob.
+// The values are validated when the file is opened.
+const RAW_PARAMS = ["arch", "bits", "endian", "base", "entries"];
+
+export function parseRawOptions(params) {
+    if (!params.get("arch")) {
+        return null;
+    }
+    const entries = (params.get("entries") ?? "")
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== "");
+    return {
+        arch: params.get("arch"),
+        bits: Number(params.get("bits") ?? 32),
+        endian: params.get("endian") ?? "little",
+        base: params.get("base") || "0",
+        entries,
+    };
+}
+
+// the URL parameters for `raw` (null: none), other parameters are kept; the address is removed (it may not exist in
+// the new mapping)
+export function setRawOptions(params, raw) {
+    const result = new URLSearchParams(params);
+    for (const name of [...RAW_PARAMS, "addr"]) {
+        result.delete(name);
+    }
+    if (raw !== null) {
+        result.set("arch", raw.arch);
+        result.set("bits", String(raw.bits));
+        result.set("endian", raw.endian);
+        result.set("base", raw.base);
+        if (raw.entries.length > 0) {
+            result.set("entries", raw.entries.join(","));
+        }
+    }
+    return result;
 }

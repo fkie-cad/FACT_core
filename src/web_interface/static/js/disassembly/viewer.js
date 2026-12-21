@@ -8,6 +8,8 @@ import {
     getNeighbourFunction,
     getTarget,
     parseLocation,
+    parseRawOptions,
+    setRawOptions,
     sortFunctions,
     toAddress,
 } from "./listing.js";
@@ -42,6 +44,12 @@ function scrollTo(container, child, center) {
     }
 }
 
+function option(value, text) {
+    const node = element("option", "", String(text));
+    node.value = String(value);
+    return node;
+}
+
 function element(tag, className = "", text = "") {
     const node = document.createElement(tag);
     node.className = className;
@@ -50,9 +58,14 @@ function element(tag, className = "", text = "") {
 }
 
 class DisassemblyViewer {
-    constructor(wasmUrl, fileUrl) {
+    // `raw`: the raw blob mapping from the URL (null: the format detected by r2), `rawDefaults`: suggestions for the
+    // mapping form from the cpu_architecture plugin ({arch, bits, endian, source, from_firmware} or null)
+    constructor(wasmUrl, fileUrl, raw, rawDefaults) {
         this.wasmUrl = wasmUrl;
         this.fileUrl = fileUrl;
+        this.raw = raw;
+        this.rawDefaults = rawDefaults;
+        this.architectures = {};
         this.r2 = new R2Client((progress) => this.showProgress(progress));
         this.functions = [];
         this.strings = [];
@@ -62,13 +75,21 @@ class DisassemblyViewer {
     }
 
     async start(location) {
+        // without waiting: the requests to r2 are handled one after another
+        this.setupRawForm();
         try {
-            const { info } = await this.r2.open({ wasmUrl: this.wasmUrl, fileUrl: this.fileUrl });
+            const { info } = await this.r2.open({ wasmUrl: this.wasmUrl, fileUrl: this.fileUrl, raw: this.raw });
+            if (this.raw === null && !info?.bin) {
+                // r2 would disassemble it with its default architecture (wasm in this build): useless
+                this.showRawForm();
+                this.setStatus("radare2 could not detect the file format: map it as raw binary below", "warning");
+                return;
+            }
             await this.analyse("default");
             this.strings = (await this.r2.cmdj("izj")) ?? [];
             this.renderStrings();
-            if (!info?.bin?.arch) {
-                this.setStatus("radare2 could not detect the file format", "warning");
+            if (this.raw === null && !info.bin.arch) {
+                this.setStatus("radare2 could not detect the architecture", "warning");
             }
             this.bindControls();
             const start = await this.getStartLocation();
@@ -80,7 +101,78 @@ class DisassemblyViewer {
             }
         } catch (error) {
             this.setStatus(`Error: ${error.message}`, "danger");
+            if (this.raw !== null) {
+                this.showRawForm();
+            }
         }
+    }
+
+    // the form for mapping raw blobs: filled with the current mapping or the defaults, submitting it reloads the
+    // page with the mapping in the URL (so it is kept in the history and in links)
+    async setupRawForm() {
+        const values = this.raw ?? this.rawDefaults ?? {};
+        try {
+            this.architectures = await this.r2.architectures({ wasmUrl: this.wasmUrl });
+        } catch (error) {
+            this.setRawHint(`Error: ${error.message}`);
+            return;
+        }
+        const names = Object.keys(this.architectures);
+        const arch = byId("dis-raw-arch");
+        arch.replaceChildren(...names.map((name) => option(name, name)));
+        arch.value = names.includes(values.arch) ? values.arch : names.includes("arm") ? "arm" : names[0];
+        arch.onchange = () => this.fillBits(values.bits);
+        this.fillBits(values.bits);
+        byId("dis-raw-endian").value = values.endian ?? "little";
+        byId("dis-raw-base").value = this.raw?.base ?? "";
+        byId("dis-raw-entries").value = (this.raw?.entries ?? []).join(", ");
+
+        if (this.rawDefaults === null) {
+            this.setRawHint("cpu_architecture has no result for this file or its firmware: no defaults");
+        } else {
+            const { source, arch: defaultArch } = this.rawDefaults;
+            const origin = this.rawDefaults.from_firmware ? "the most common result in the firmware" : "this file";
+            const support = names.includes(defaultArch) ? "" : ` (${defaultArch} is not supported by this radare2 build)`;
+            this.setRawHint(`Defaults from cpu_architecture (${origin}): ${source}${support}`);
+        }
+
+        byId("dis-raw-form").onsubmit = (event) => {
+            event.preventDefault();
+            const raw = {
+                arch: arch.value,
+                bits: Number(byId("dis-raw-bits").value),
+                endian: byId("dis-raw-endian").value,
+                base: byId("dis-raw-base").value.trim() || "0",
+                entries: byId("dis-raw-entries")
+                    .value.split(",")
+                    .map((entry) => entry.trim())
+                    .filter((entry) => entry !== ""),
+            };
+            window.location.search = setRawOptions(new URLSearchParams(window.location.search), raw).toString();
+        };
+        const reset = byId("dis-raw-reset");
+        reset.classList.toggle("d-none", this.raw === null);
+        reset.onclick = () => {
+            window.location.search = setRawOptions(new URLSearchParams(window.location.search), null).toString();
+        };
+    }
+
+    fillBits(preferred) {
+        const bits = this.architectures[byId("dis-raw-arch").value] ?? [];
+        const select = byId("dis-raw-bits");
+        select.replaceChildren(
+            ...bits.map((value) => option(value, byId("dis-raw-arch").value === "arm" && value === 16 ? "16 (Thumb)" : value)),
+        );
+        select.value = bits.includes(Number(preferred)) ? preferred : bits.includes(32) ? 32 : bits[0];
+    }
+
+    setRawHint(text) {
+        byId("dis-raw-hint").textContent = text;
+    }
+
+    showRawForm() {
+        byId("dis-raw").classList.add("show");
+        byId("dis-raw-toggle").setAttribute("aria-expanded", "true");
     }
 
     bindControls() {
@@ -145,6 +237,9 @@ class DisassemblyViewer {
     }
 
     async getStartLocation() {
+        if (this.raw !== null) {
+            return formatAddress(toAddress(this.raw.entries[0] ?? this.raw.base));
+        }
         const main = this.functions.find((fcn) => fcn.name === "main");
         if (main) {
             return formatAddress(toAddress(main.addr));
@@ -346,7 +441,7 @@ class DisassemblyViewer {
     }
 }
 
-export function initViewer({ wasmUrl, fileUrl }) {
-    const location = new URLSearchParams(window.location.search).get("addr");
-    new DisassemblyViewer(wasmUrl, fileUrl).start(location);
+export function initViewer({ wasmUrl, fileUrl, rawDefaults }) {
+    const params = new URLSearchParams(window.location.search);
+    new DisassemblyViewer(wasmUrl, fileUrl, parseRawOptions(params), rawDefaults).start(params.get("addr"));
 }

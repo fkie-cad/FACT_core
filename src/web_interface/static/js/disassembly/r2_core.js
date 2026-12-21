@@ -18,6 +18,7 @@ export const ANALYSIS_LEVELS = ["default", "refs", "full", "preludes"];
 
 const ARCH_REGEX = /^[a-z0-9._-]+$/;
 const VALID_BITS = [8, 16, 32, 64];
+const VALID_ENDIANS = ["little", "big"];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -35,28 +36,54 @@ function toAddress(value) {
     return `0x${address.toString(16)}`;
 }
 
-function validateRawOptions({ arch, bits, base = 0, entries = null }) {
+function validateRawOptions({ arch, bits, endian = "little", base = 0, entries = null }) {
     if (!ARCH_REGEX.test(arch)) {
         throw new Error(`invalid architecture: ${arch}`);
     }
     if (!VALID_BITS.includes(Number(bits))) {
         throw new Error(`invalid bits: ${bits}`);
     }
+    if (!VALID_ENDIANS.includes(endian)) {
+        throw new Error(`invalid endianness: ${endian}`);
+    }
     const baseAddress = toAddress(base);
     return {
         arch,
         bits: Number(bits),
+        endian,
         base: baseAddress,
-        entries: (entries ?? [baseAddress]).map(toAddress),
+        entries: (entries?.length ? entries : [baseAddress]).map(toAddress),
     };
 }
 
 export class R2Core {
     // `module`: the compiled radare2 wasm, `data`: the file contents (Uint8Array),
-    // `raw`: null for files r2 can load or {arch, bits, base, entries} for raw blobs.
+    // `raw`: null for files r2 can load or {arch, bits, endian, base, entries} for raw blobs (see `architectures()`
+    // for the supported values; endian defaults to "little", entries (analysed as functions) to the base address).
+    // Raw blobs are mapped executable at the base address.
     // Each file needs its own instance: r2 keeps analysis results when files are closed.
     static async create(module, data, raw = null) {
         const rawOptions = raw === null ? null : validateRawOptions(raw);
+        const core = await R2Core.instantiate(module, data, rawOptions);
+        core.open();
+        return core;
+    }
+
+    // the architectures of this radare2 build for raw blobs: {name: [bits, ...]}, sorted by name (no file needed)
+    static async architectures(module) {
+        const core = await R2Core.instantiate(module, new Uint8Array(0), null);
+        const result = {};
+        for (const plugin of core.cmdj("Laj") ?? []) {
+            if (plugin.arch === "none") {
+                continue;
+            }
+            const bits = (plugin.bits ?? []).map(Number).filter((value) => VALID_BITS.includes(value));
+            result[plugin.arch] = [...new Set([...(result[plugin.arch] ?? []), ...bits])].sort((a, b) => a - b);
+        }
+        return Object.fromEntries(Object.entries(result).sort(([a], [b]) => a.localeCompare(b)));
+    }
+
+    static async instantiate(module, data, rawOptions) {
         const workDir = new PreopenDirectory("/work", new Map([["file", new File(data)]]));
         const fds = [
             new OpenFile(new File([])),
@@ -69,9 +96,7 @@ export class R2Core {
         const wasi = new WASI([], [], fds, { debug: false });
         const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi.wasiImport });
         wasi.initialize(instance);
-        const core = new R2Core(instance.exports, data.length, rawOptions);
-        core.open();
-        return core;
+        return new R2Core(instance.exports, data.length, rawOptions);
     }
 
     constructor(exports, size, raw) {
@@ -110,7 +135,12 @@ export class R2Core {
         } else {
             this.cmd(`o ${FILE_PATH} ${this.raw.base}`);
             this.cmd(`e asm.arch=${this.raw.arch}`);
+            // r2 ignores unknown architectures (and keeps the previous one)
+            if (this.cmd("e asm.arch").trim() !== this.raw.arch) {
+                throw new Error(`architecture not supported by this radare2 build: ${this.raw.arch}`);
+            }
             this.cmd(`e asm.bits=${this.raw.bits}`);
+            this.cmd(`e cfg.bigendian=${this.raw.endian === "big"}`);
             // without an executable map, function analysis silently finds nothing
             for (const map of this.cmdj("omj") ?? []) {
                 this.cmd(`omp ${map.map} r-x`);

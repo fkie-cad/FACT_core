@@ -5,6 +5,7 @@ import logging
 from http import HTTPStatus
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 from flask import Response, make_response, render_template, request, url_for
 from werkzeug.exceptions import BadRequestKeyError
@@ -17,8 +18,12 @@ from helperFunctions.task_conversion import convert_analysis_task_to_fw_obj, cre
 from helperFunctions.uid import create_uid
 from install.frontend import R2_WASM_PATH, R2_WASM_VERSION, STATIC_WEB_DIR
 from web_interface.components.component_base import GET, POST, AppRoute, ComponentBase
+from web_interface.disassembly import get_raw_defaults, sort_by_file_count
 from web_interface.security.decorator import roles_accepted
 from web_interface.security.privileges import PRIVILEGES
+
+if TYPE_CHECKING:
+    from objects.file import FileObject
 
 
 class IORoutes(ComponentBase):
@@ -124,7 +129,24 @@ class IORoutes(ComponentBase):
             r2_version=R2_WASM_VERSION,
             wasm_url=url_for('static', filename=R2_WASM_PATH.relative_to(STATIC_WEB_DIR).as_posix()),
             file_url=url_for('download_binary', uid=uid),
+            raw_defaults=self._get_raw_defaults(file_object),
         )
+
+    def _get_raw_defaults(self, file_object: FileObject) -> dict | None:
+        """
+        Defaults for mapping the file as raw blob: from the cpu_architecture result of the file or, as raw blobs
+        rarely have one, from the most common one in its firmware.
+        """
+        analysis = self.db.frontend.get_analysis(file_object.uid, 'cpu_architecture') or {}
+        architectures = analysis.get('result', {}).get('architectures', [])
+        if defaults := get_raw_defaults(entry['value'] for entry in architectures):
+            return {**defaults, 'from_firmware': False}
+        for root_uid in sorted(file_object.parent_firmware_uids):
+            root = self.db.frontend.get_object(root_uid, analysis_filter=['cpu_architecture'])
+            summary = self.db.frontend.get_summary(root, 'cpu_architecture') if root else None
+            if defaults := get_raw_defaults(sort_by_file_count(summary or {})):
+                return {**defaults, 'from_firmware': True}
+        return None
 
     def _get_file_download_mime(self, binary: bytes, uid: str) -> str:
         type_analysis = self.db.frontend.get_analysis(uid, 'file_type')

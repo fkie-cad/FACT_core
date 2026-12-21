@@ -6,7 +6,7 @@
     <title>Disassembly: {{ file_name }}</title>
     <script type="module">
         import { initViewer } from "{{ url_for('static', filename='js/disassembly/viewer.js') }}";
-        initViewer({{ {'wasmUrl': wasm_url, 'fileUrl': file_url} | tojson }});
+        initViewer({{ {'wasmUrl': wasm_url, 'fileUrl': file_url, 'rawDefaults': raw_defaults} | tojson }});
     </script>
 {% endblock %}
 
@@ -43,6 +43,33 @@
             <input id="dis-goto-input" class="form-control form-control-sm" placeholder="address or name" aria-label="go to" disabled>
         </form>
         <div id="dis-analysis"></div>
+        <button id="dis-raw-toggle" class="btn btn-outline-secondary btn-sm ml-auto" data-toggle="collapse" data-target="#dis-raw" aria-expanded="false" title="Set the architecture and the address of the file yourself (for firmware without loader information)">
+            <i class="fas fa-sliders-h"></i> Raw mapping
+        </button>
+    </div>
+
+    {# mapping of raw blobs (files without loader information): opened automatically if r2 can't detect the format #}
+    <div id="dis-raw" class="collapse">
+        <div class="card card-body py-2 mb-2">
+            <form id="dis-raw-form" class="form-inline">
+                <label class="mr-1" for="dis-raw-arch">Architecture</label>
+                <select id="dis-raw-arch" class="form-control form-control-sm mr-3" required></select>
+                <label class="mr-1" for="dis-raw-bits">Bits</label>
+                <select id="dis-raw-bits" class="form-control form-control-sm mr-3" required></select>
+                <label class="mr-1" for="dis-raw-endian">Endianness</label>
+                <select id="dis-raw-endian" class="form-control form-control-sm mr-3">
+                    <option value="little">little</option>
+                    <option value="big">big</option>
+                </select>
+                <label class="mr-1" for="dis-raw-base">Base address</label>
+                <input id="dis-raw-base" class="form-control form-control-sm text-monospace mr-3" placeholder="0x0" size="12">
+                <label class="mr-1" for="dis-raw-entries">Entry points</label>
+                <input id="dis-raw-entries" class="form-control form-control-sm text-monospace mr-3" placeholder="base address" size="20" title="addresses analysed as functions, separated by commas (default: the base address)">
+                <button type="submit" class="btn btn-primary btn-sm mr-2">Map as raw binary</button>
+                <button type="button" id="dis-raw-reset" class="btn btn-outline-secondary btn-sm d-none">Use the detected format</button>
+            </form>
+            <small id="dis-raw-hint" class="text-muted mt-1"></small>
+        </div>
     </div>
 
     <div id="dis-status" class="alert alert-info py-1 mb-2">Loading …</div>

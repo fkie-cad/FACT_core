@@ -107,6 +107,36 @@ test(
         const functions = await r2.cmdj("aflj");
         expect(functions.map((fcn) => fcn.addr).sort()).toEqual(["0x1000", "0x100f"]);
         expect(await r2.analyse("preludes")).toEqual(["full"]);
+        expect((await r2.cmd("e cfg.bigendian")).trim()).toBe("false");
+    },
+    TIMEOUT,
+);
+
+test(
+    "raw blob options",
+    async () => {
+        const r2 = newClient();
+        await r2.open({ wasmUrl, fileUrl: fileUrl("blob.bin"), raw: { ...RAW, arch: "mips", endian: "big" } });
+        expect((await r2.cmd("e asm.arch")).trim()).toBe("mips");
+        expect((await r2.cmd("e cfg.bigendian")).trim()).toBe("true");
+        // r2 ignores unknown architectures: they are rejected instead
+        await rejectsWith(
+            r2.open({ wasmUrl, fileUrl: fileUrl("blob.bin"), raw: { ...RAW, arch: "sparc" } }),
+            "architecture not supported by this radare2 build: sparc",
+        );
+    },
+    TIMEOUT,
+);
+
+test(
+    "architectures",
+    async () => {
+        // no file needed (e.g. after a raw blob failed to open)
+        const architectures = await newClient().architectures({ wasmUrl });
+        expect(architectures.mips).toEqual([16, 32, 64]);
+        expect(architectures.x86).toEqual([16, 32, 64]);
+        expect(Object.keys(architectures)).not.toContain("none");
+        expect(Object.keys(architectures)).toEqual(Object.keys(architectures).sort());
     },
     TIMEOUT,
 );
@@ -134,6 +164,7 @@ test(
         for (const [raw, message] of [
             [{ ...RAW, arch: "x86;o-*" }, "invalid architecture"],
             [{ ...RAW, bits: 12 }, "invalid bits"],
+            [{ ...RAW, endian: "middle" }, "invalid endianness"],
             [{ ...RAW, base: "0x10 ;o-*" }, "invalid address"],
             [{ ...RAW, entries: [-1] }, "invalid address"],
         ]) {

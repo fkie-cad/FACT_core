@@ -46,7 +46,7 @@ export class R2Client {
         });
     }
 
-    // `raw`: null for files r2 can load or {arch, bits, base, entries} for raw blobs
+    // `raw`: null for files r2 can load or {arch, bits, endian, base, entries} for raw blobs (see R2Core.create)
     open({ wasmUrl, fileUrl, raw = null }) {
         return this.call("open", { wasmUrl, fileUrl, raw });
     }
@@ -58,6 +58,11 @@ export class R2Client {
 
     pendingLevels() {
         return this.call("pendingLevels");
+    }
+
+    // {name: [bits, ...]}: the architectures for raw blobs (no file needed)
+    architectures({ wasmUrl }) {
+        return this.call("architectures", { wasmUrl });
     }
 
     cmd(command) {
