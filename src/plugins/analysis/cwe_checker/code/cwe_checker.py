@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+import lief
 from docker.types import Mount
 from pydantic import BaseModel
 from requests import RequestException
@@ -39,12 +41,25 @@ if TYPE_CHECKING:
 # Matched against the lowercase file type. 'sparc v9' deliberately excludes 32-bit SPARC
 # ("SPARC" / "SPARC32PLUS"), where the cwe_checker aborts with a panic.
 SUPPORTED_ARCHS = ('arm', 'x86', 'x64', 'mips', 'ppc', 'risc-v', 'loongarch', 'sparc v9')
+# The addresses in the term IDs ("tids") of the warnings, e.g. "instr_0x001012b9_2" (older versions:
+# "instr_001012b9_2"). The "addresses" field is no alternative: newer versions output them as decimal numbers.
+TID_ADDRESS_REGEX = re.compile(r'^(?:instr|blk|fun)_(?:0x)?([0-9a-fA-F]+)')
+# Ghidra (used by the cwe_checker) loads ELF files linked at address 0 at its default image base
+GHIDRA_DEFAULT_IMAGE_BASE = {lief.ELF.Header.CLASS.ELF32: 0x10000, lief.ELF.Header.CLASS.ELF64: 0x100000}
+
+
+class CweWarning(BaseModel):
+    description: str
+    # the addresses (hex strings) in the file as it is linked (as shown by r2, objdump, etc.), not in Ghidra
+    addresses: list[str]
 
 
 class CweResult(BaseModel):
     cwe_id: str
     warnings: list[str]
     plugin_version: str
+    # the warnings with their addresses (missing in results of plugin versions before 1.2.0)
+    warning_details: list[CweWarning] = []
 
 
 class AnalysisPlugin(AnalysisPluginV0):
@@ -68,7 +83,7 @@ class AnalysisPlugin(AnalysisPluginV0):
                         'application/x-pie-executable',
                         'application/x-sharedlib',
                     ],
-                    version=Version(1, 1, 0),
+                    version=Version(1, 2, 0),
                     Schema=self.Schema,
                 )
             )
@@ -110,7 +125,7 @@ class AnalysisPlugin(AnalysisPluginV0):
         return result.stdout
 
     @staticmethod
-    def _parse_cwe_checker_output(output: str) -> dict[str, dict]:
+    def _parse_cwe_checker_output(output: str, address_offset: int = 0) -> dict[str, dict]:
         tmp = defaultdict(list)
         j_doc = json.loads(output)
         for warning in j_doc:
@@ -121,12 +136,16 @@ class AnalysisPlugin(AnalysisPluginV0):
         res = {}
         for key, values in tmp.items():
             tmp_list = []
+            details = []
             plugin_version = None
             for hit in values:
                 tmp_list.append(hit['description'])
+                details.append(
+                    CweWarning(description=hit['description'], addresses=_get_addresses(hit, address_offset))
+                )
                 if not plugin_version:
                     plugin_version = hit['version']
-            res[key] = {'plugin_version': plugin_version, 'warnings': tmp_list}
+            res[key] = {'plugin_version': plugin_version, 'warnings': tmp_list, 'warning_details': details}
 
         return res
 
@@ -143,7 +162,7 @@ class AnalysisPlugin(AnalysisPluginV0):
         if output is None:
             raise AnalysisFailedError('cwe_checker output is missing (timeout or error during execution)')
         try:
-            return self._parse_cwe_checker_output(output)
+            return self._parse_cwe_checker_output(output, _get_ghidra_address_offset(file_path))
         except json.JSONDecodeError as error:
             raise AnalysisFailedError('cwe_checker execution failed: Could not parse output') from error
 
@@ -161,10 +180,35 @@ class AnalysisPlugin(AnalysisPluginV0):
 
         return self.Schema(
             cwe_results=[
-                CweResult(cwe_id=cwe_id, warnings=data['warnings'], plugin_version=data['plugin_version'])
+                CweResult(
+                    cwe_id=cwe_id,
+                    warnings=data['warnings'],
+                    plugin_version=data['plugin_version'],
+                    warning_details=data['warning_details'],
+                )
                 for cwe_id, data in result.items()
             ]
         )
 
     def summarize(self, result: Schema) -> list[str]:
         return [cwe.cwe_id for cwe in result.cwe_results] if result else []
+
+
+def _get_ghidra_address_offset(file_path: str) -> int:
+    """The difference between the addresses in Ghidra (and thus in the cwe_checker output) and in the file."""
+    elf = lief.ELF.parse(file_path)
+    if elf is None or elf.imagebase != 0:
+        return 0
+    return GHIDRA_DEFAULT_IMAGE_BASE.get(elf.header.identity_class, 0)
+
+
+def _get_addresses(warning: dict, address_offset: int) -> list[str]:
+    addresses = []
+    for tid in warning.get('tids', []):
+        if (match := TID_ADDRESS_REGEX.match(tid)) is None:
+            continue
+        value = int(match.group(1), 16) - address_offset
+        address = f'{value:#x}'
+        if value >= 0 and address not in addresses:  # not in the file, e.g. external symbols
+            addresses.append(address)
+    return addresses

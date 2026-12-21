@@ -88,6 +88,7 @@ class AnalysisRoutes(ComponentBase):
             other_versions=other_versions,
             uids_for_comparison=get_comparison_uid_dict_from_session(),
             user_has_admin_clearance=user_has_privilege(current_user, privilege='delete'),
+            user_may_download=user_has_privilege(current_user, privilege='download'),
             known_comparisons=known_comparisons,
             available_plugins=self._get_used_and_unused_plugins(
                 file_obj.processed_analysis, [x for x in analysis_plugins if x != 'unpacker']

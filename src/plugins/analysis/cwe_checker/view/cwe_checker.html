@@ -12,8 +12,20 @@
         </td>
         <td>
             <ul>
-                {% for message in cwe.warnings %}
-                    <li>{{ message }}</li>
+                {# warning_details: with addresses (since plugin version 1.2.0) #}
+                {% for warning in cwe.warning_details or [] %}
+                    <li>
+                        {{ warning.description }}
+                        {% if user_may_download %}
+                            {% for address in warning.addresses %}
+                                <a class="badge badge-light text-monospace" href="/disassembly/{{ uid }}?addr={{ address }}" title="show in the disassembly">view at {{ address }}</a>
+                            {% endfor %}
+                        {% endif %}
+                    </li>
+                {% else %}
+                    {% for message in cwe.warnings %}
+                        <li>{{ message }}</li>
+                    {% endfor %}
                 {% endfor %}
             </ul>
         </td>

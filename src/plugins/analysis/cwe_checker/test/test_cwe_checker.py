@@ -2,10 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from plugins.analysis.cwe_checker.code.cwe_checker import AnalysisPlugin
+from helperFunctions.fileSystem import get_src_dir
+from plugins.analysis.cwe_checker.code.cwe_checker import AnalysisPlugin, _get_addresses, _get_ghidra_address_offset
 from plugins.analysis.file_type.code.file_type import AnalysisPlugin as FileTypePlugin
 
 TEST_FILE = Path(__file__).parent / 'data' / 'cwe_367'
+PLUGINS_DIR = Path(get_src_dir()) / 'plugins' / 'analysis'
 FILE_TYPE_ANALYSIS = FileTypePlugin.Schema(
     full=(
         'ELF 64-bit LSB shared object, x86-64, version 1 (SYSV), dynamically linked, '
@@ -41,10 +43,39 @@ class TestCweCheckerFunctions:
                 "description": "(Use of Potentially Dangerous Function) FUN_00102ef0 (00103042) -> strlen"
             }
         ]"""
-        result = analysis_plugin._parse_cwe_checker_output(test_data)
+        result = analysis_plugin._parse_cwe_checker_output(test_data, address_offset=0x100000)
         assert isinstance(result, dict)
         assert len(result.keys()) == 1
         assert isinstance(result['CWE676'], dict)
+        details = result['CWE676']['warning_details']
+        assert [(warning.description, warning.addresses) for warning in details] == [
+            ('(Use of Potentially Dangerous Function) FUN_00102ef0 (00103042) -> strlen', ['0x3042'])
+        ]
+
+    @pytest.mark.parametrize(
+        ('tids', 'offset', 'expected'),
+        [
+            (['instr_00103042_2'], 0x100000, ['0x3042']),  # older cwe_checker versions
+            (['instr_0x001012b9_2', 'blk_0x00101249', 'instr_0x001012b9_3'], 0x100000, ['0x12b9', '0x1249']),
+            (['instr_0x0002657c_1'], 0, ['0x2657c']),
+            (['fun_0x00001000', 'instr_0x00101000_1'], 0x100000, ['0x1000']),  # not in the file: skipped
+            (['something_else'], 0, []),
+        ],
+    )
+    def test_get_addresses(self, tids, offset, expected):
+        assert _get_addresses({'tids': tids}, offset) == expected
+
+    @pytest.mark.parametrize(
+        ('file', 'expected'),
+        [
+            (TEST_FILE, 0x100000),  # 64 bit, linked at 0
+            (PLUGINS_DIR / 'qemu_exec/test/data/test_tmp_dir/lib/ld.so.1', 0x10000),  # 32 bit, linked at 0
+            (PLUGINS_DIR / 'cpu_architecture/test/data/hello_world_arm32', 0),  # linked at 0x10000
+            (Path(__file__), 0),  # no ELF file
+        ],
+    )
+    def test_get_ghidra_address_offset(self, file, expected):
+        assert _get_ghidra_address_offset(str(file)) == expected
 
     @pytest.mark.parametrize(
         ('full_type', 'expected'),
@@ -71,3 +102,5 @@ class TestCweCheckerFunctions:
         summary = analysis_plugin.summarize(results)
 
         assert sorted(summary) == ['CWE119', 'CWE252', 'CWE367', 'CWE676']
+        cwe_676 = next(cwe for cwe in results.cwe_results if cwe.cwe_id == 'CWE676')
+        assert cwe_676.warning_details[0].addresses == ['0x1287']  # call memset in main (as in r2 and objdump)
