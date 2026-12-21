@@ -126,9 +126,14 @@ def test_functions_disassembly_and_xrefs(r2):
 
     xrefs = r2.cmdj(f'axtj @ {printf["addr"]}')
     assert len(xrefs) == 1
-    assert {'from': call['addr'], 'type': 'CALL', 'fcn_addr': main['addr'], 'fcn_name': 'main'}.items() <= xrefs[
-        0
-    ].items()
+    expected = {
+        'from': call['addr'],
+        'type': 'CALL',
+        'fcn_addr': main['addr'],
+        'fcn_name': 'main',
+        'opcode': call['disasm'],  # with names after the analysis
+    }
+    assert expected.items() <= xrefs[0].items()
 
 
 def test_strings(r2):

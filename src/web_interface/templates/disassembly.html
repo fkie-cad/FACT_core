@@ -50,14 +50,31 @@
     <div class="row">
         <div class="col-lg-3">
             <div class="card">
-                <div class="card-header py-1">Functions <span id="dis-function-count" class="badge badge-secondary"></span></div>
-                <div id="dis-functions" class="list-group list-group-flush dis-panel"></div>
+                <div class="card-header py-1 px-2">
+                    <ul class="nav nav-tabs card-header-tabs" role="tablist">
+                        <li class="nav-item">
+                            <a class="nav-link active py-1 px-2" data-toggle="tab" href="#dis-functions" role="tab">Functions <span id="dis-function-count" class="badge badge-secondary"></span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link py-1 px-2" data-toggle="tab" href="#dis-strings" role="tab">Strings <span id="dis-string-count" class="badge badge-secondary"></span></a>
+                        </li>
+                    </ul>
+                </div>
+                <input id="dis-filter" class="form-control form-control-sm rounded-0 border-left-0 border-right-0" placeholder="filter" aria-label="filter functions and strings" disabled>
+                <div class="tab-content">
+                    <div id="dis-functions" class="tab-pane active list-group list-group-flush dis-panel" role="tabpanel"></div>
+                    <div id="dis-strings" class="tab-pane list-group list-group-flush dis-panel" role="tabpanel"></div>
+                </div>
             </div>
         </div>
         <div class="col-lg-9">
             <div class="card">
                 <div id="dis-title" class="card-header py-1 text-monospace">&nbsp;</div>
-                <div id="dis-listing" class="card-body p-2 dis-panel text-monospace"></div>
+                <div id="dis-listing" class="card-body p-2 dis-listing text-monospace"></div>
+            </div>
+            <div class="card mt-2">
+                <div id="dis-xrefs-title" class="card-header py-1">References</div>
+                <div id="dis-xrefs" class="list-group list-group-flush dis-xrefs text-monospace"></div>
             </div>
         </div>
     </div>

@@ -1,6 +1,7 @@
 /* jshint esversion: 11, module: true */
 import { expect, test } from "bun:test";
 import {
+    filterItems,
     formatAddress,
     getNeighbourFunction,
     getTarget,
@@ -42,4 +43,13 @@ test("functions", () => {
     expect(getNeighbourFunction(functions, 0x15n, 1).name).toBe("b");
     expect(getNeighbourFunction(functions, 0x10n, -1)).toBeNull();
     expect(getNeighbourFunction(functions, 0x30n, 1)).toBeNull();
+});
+
+test("filter", () => {
+    const items = ["main", "sym.imp.printf", "sym.imp.puts", "entry0"];
+    const name = (item) => item;
+    expect(filterItems(items, "", name, 10)).toEqual({ shown: items, total: 4 });
+    expect(filterItems(items, " IMP ", name, 10)).toEqual({ shown: ["sym.imp.printf", "sym.imp.puts"], total: 2 });
+    expect(filterItems(items, "imp", name, 1)).toEqual({ shown: ["sym.imp.printf"], total: 2 });
+    expect(filterItems(items, "nothing", name, 10)).toEqual({ shown: [], total: 0 });
 });
