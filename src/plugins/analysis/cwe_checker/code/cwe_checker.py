@@ -41,11 +41,6 @@ if TYPE_CHECKING:
 # Matched against the lowercase file type. 'sparc v9' deliberately excludes 32-bit SPARC
 # ("SPARC" / "SPARC32PLUS"), where the cwe_checker aborts with a panic.
 SUPPORTED_ARCHS = ('arm', 'x86', 'x64', 'mips', 'ppc', 'risc-v', 'loongarch', 'sparc v9')
-# The addresses in the term IDs ("tids") of the warnings, e.g. "instr_0x001012b9_2" (older versions:
-# "instr_001012b9_2"). The "addresses" field is no alternative: newer versions output them as decimal numbers.
-TID_ADDRESS_REGEX = re.compile(r'^(?:instr|blk|fun)_(?:0x)?([0-9a-fA-F]+)')
-# Ghidra (used by the cwe_checker) loads ELF files linked at address 0 at its default image base
-GHIDRA_DEFAULT_IMAGE_BASE = {lief.ELF.Header.CLASS.ELF32: 0x10000, lief.ELF.Header.CLASS.ELF64: 0x100000}
 
 
 class CweWarning(BaseModel):
@@ -195,20 +190,36 @@ class AnalysisPlugin(AnalysisPluginV0):
 
 
 def _get_ghidra_address_offset(file_path: str) -> int:
-    """The difference between the addresses in Ghidra (and thus in the cwe_checker output) and in the file."""
+    """
+    The difference between the addresses in Ghidra (used by the cwe_checker) and in the file as it is linked (as
+    shown by r2, objdump, etc.): Ghidra loads ELF files linked at address 0 at its default image base, which depends
+    on the ELF class. Files linked at other addresses (and non-ELF files) are loaded as they are.
+    """
+    ghidra_default_image_base = {lief.ELF.Header.CLASS.ELF32: 0x10000, lief.ELF.Header.CLASS.ELF64: 0x100000}
     elf = lief.ELF.parse(file_path)
     if elf is None or elf.imagebase != 0:
         return 0
-    return GHIDRA_DEFAULT_IMAGE_BASE.get(elf.header.identity_class, 0)
+    return ghidra_default_image_base.get(elf.header.identity_class, 0)
 
 
 def _get_addresses(warning: dict, address_offset: int) -> list[str]:
+    """
+    The addresses of a cwe_checker warning as hex strings, in the file as it is linked (see
+    `_get_ghidra_address_offset`), without duplicates.
+
+    They are taken from the term IDs ("tids") of the warning, which contain the addresses in Ghidra as hex numbers:
+    "instr_0x001012b9_2" (instruction), "blk_0x00101249" (basic block) or "fun_0x00101229" (function); older
+    cwe_checker versions omit the "0x". The "addresses" field of the warning is no alternative: newer versions output
+    them as decimal numbers without a prefix, so they can't be told apart from hex numbers.
+    Addresses that are not in the file (below the offset, e.g. of external symbols) are skipped.
+    """
+    tid_address_regex = re.compile(r'^(?:instr|blk|fun)_(?:0x)?([0-9a-fA-F]+)')
     addresses = []
     for tid in warning.get('tids', []):
-        if (match := TID_ADDRESS_REGEX.match(tid)) is None:
+        if (match := tid_address_regex.match(tid)) is None:
             continue
         value = int(match.group(1), 16) - address_offset
         address = f'{value:#x}'
-        if value >= 0 and address not in addresses:  # not in the file, e.g. external symbols
+        if value >= 0 and address not in addresses:
             addresses.append(address)
     return addresses
