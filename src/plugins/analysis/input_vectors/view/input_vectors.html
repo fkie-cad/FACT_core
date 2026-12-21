@@ -1,4 +1,5 @@
 {% extends "analysis_plugins/general_information.html" %}
+{% import 'macros.html' as macros %}
 
 {% block analysis_result_details %}
 
@@ -17,7 +18,10 @@
                                         </td>
                                         {% for result in vector_list %}
                                             <td>
-                                                {{ result.name }} with callsites at {{ result.xrefs }}
+                                                {{ result.name }} with callsites at
+                                                {% for xref in result.xrefs -%}
+                                                    {{ macros.disassembly_link(uid, xref, user_may_download) }}{{ ', ' if not loop.last }}
+                                                {%- endfor %}
                                                 {% if result.count != None %}
                                                     ({{ result.count }})
                                                 {% endif %}
