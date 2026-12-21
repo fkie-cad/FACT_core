@@ -92,3 +92,12 @@ def test_disassembly_button(test_client, monkeypatch, uid, may_download):
     button = re.search(r'<button id="disassembly-button"[^>]*>', page).group(0)
     assert ('disabled' not in button) == may_download
     assert f'/disassembly/{uid}' in button
+
+
+@pytest.mark.WebInterfaceUnitTestConfig(database_mock_class=DbMock)
+@pytest.mark.parametrize(('size', 'enabled'), [(50 * 1024 * 1024, True), (50 * 1024 * 1024 + 1, False)])
+def test_disassembly_button_size(test_client, monkeypatch, size, enabled):
+    monkeypatch.setattr(CWE_FO, 'size', size)
+    page = test_client.get(f'/analysis/{CWE_FO.uid}').data.decode()
+    button = re.search(r'<button id="disassembly-button"[^>]*>', page).group(0)
+    assert ('disabled' not in button) == enabled
